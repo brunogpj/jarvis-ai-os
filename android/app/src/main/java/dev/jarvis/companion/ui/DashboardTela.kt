@@ -2,7 +2,9 @@ package dev.jarvis.companion.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -128,6 +130,10 @@ fun DashboardTela(estado: EstadoApp, modifier: Modifier = Modifier) {
                     Column(Modifier.padding(vertical = 8.dp)) {
                         Text(o.optString("app") + " · " + fmt.format(Date(o.optLong("em"))), style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
                         Text((o.optString("titulo") + " " + o.optString("texto")).trim(), style = MaterialTheme.typography.bodyMedium, color = Paleta.Texto)
+                        Text("🔊 ouvir", style = MaterialTheme.typography.bodySmall, color = Paleta.Destaque,
+                            modifier = Modifier.padding(top = 2.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                                .clickable { dev.jarvis.companion.UltimaFala.repetir(ctx, listOf("Notificação do " + o.optString("app") + ".", o.optString("titulo"), o.optString("texto")).filter { it.isNotBlank() }.joinToString(" ")) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp))
                     }
                 }
             }

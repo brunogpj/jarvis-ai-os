@@ -14,7 +14,8 @@ import java.util.concurrent.Executors
  */
 object AckQueue {
     private val exec = Executors.newSingleThreadExecutor()
-    private val esperas = longArrayOf(0, 2000, 6000, 15000)   // tentativas por item na mesma rodada
+    // 3 tentativas em <15 s: o MIUI suspende processos em background em ~20 s após o FCM.
+    private val esperas = longArrayOf(0, 1500, 4000)
 
     fun enviar(ctx: Context, id: String, estado: String, detalhe: String = "") {
         val app = ctx.applicationContext

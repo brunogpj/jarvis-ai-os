@@ -12,7 +12,7 @@ import java.net.URL
  */
 object Api {
     /** POST com o token do pareamento. Devolve o JSON da resposta, ou null se não deu para falar com o servidor. */
-    fun post(ctx: Context, corpo: JSONObject, leituraMs: Int = 30000): JSONObject? {
+    fun post(ctx: Context, corpo: JSONObject, leituraMs: Int = 30000, connectMs: Int = 15000): JSONObject? {
         val url = Config.url(ctx) ?: return null
         val token = Config.token(ctx) ?: return null
         return try {
@@ -20,7 +20,7 @@ object Api {
             val c = URL(url).openConnection() as HttpURLConnection
             c.requestMethod = "POST"
             c.doOutput = true
-            c.connectTimeout = 15000
+            c.connectTimeout = connectMs
             c.readTimeout = leituraMs
             c.instanceFollowRedirects = true
             c.setRequestProperty("Content-Type", "application/json")
@@ -45,12 +45,18 @@ object Api {
         return r?.optBoolean("ok") == true
     }
 
+    // Ack precisa ser rápido: o MIUI suspende processos em background em ~20 s após o FCM.
     fun ack(ctx: Context, id: String, estado: String, detalhe: String): Boolean {
         val r = post(ctx, JSONObject()
-            .put("action", "android_ack").put("id", id).put("estado", estado).put("detalhe", detalhe))
-        return r?.optBoolean("ok") == true
+            .put("action", "android_ack").put("id", id).put("estado", estado).put("detalhe", detalhe),
+            leituraMs = 8000, connectMs = 6000)
+        if (r?.optBoolean("ok") == true) return true
+        // Recusa definitiva (id/estado que o servidor nunca aceitará, ex.: "cb_…" do retorno da notificação interativa):
+        // dar o item por entregue, senão ele trava a fila inteira para sempre (achado em 11/11, 60+ confirmações paradas).
+        val erro = r?.optString("erro") ?: ""
+        return erro == "id inválido" || erro == "estado inválido"
     }
 }
 
 /** A versão do app, sem depender do BuildConfig (desligado por padrão nas versões novas do AGP). */
-object BuildConfigVersao { const val NOME = "0.16.1-midia" }
+object BuildConfigVersao { const val NOME = "0.17.0-conversas" }

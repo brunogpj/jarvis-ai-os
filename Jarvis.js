@@ -2875,7 +2875,8 @@ var Jarvis = (function () {
         }
       }
       if (acao === 'notificacao_interativa') {
-        var cbId = 'cb_' + Math.random().toString(36).substring(2, 10);
+        // Sem sublinhado: o ack do app (Android.ack) só aceita ids [a-z0-9]{6,30}; com "cb_" o retorno ficava recusado e travava a fila do aparelho.
+        var cbId = 'cb' + Math.random().toString(36).substring(2, 10);
         // A URL do /exec saiu do código: é o endereço PÚBLICO deste web app (access:
         // ANYONE_ANONYMOUS) e não tem por que viver num repositório. Vive em WEBHOOK_EXEC_URL.
         // Sem ela, os botões apontariam para "?action=..." relativo — link quebrado no celular.

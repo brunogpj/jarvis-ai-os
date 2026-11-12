@@ -29,6 +29,15 @@ object Historico {
 
     fun limpar(ctx: Context) { Config.estado(ctx).edit().remove(CHAVE).apply() }
 
+    /** Apaga só as mensagens marcadas; a chave de cada uma é `em|v` (hora em ms + quem falou). */
+    fun remover(ctx: Context, chaves: Set<String>) {
+        synchronized(trava) {
+            val l = ler(ctx); val resto = JSONArray()
+            for (i in 0 until l.length()) { val o = l.getJSONObject(i); if ("${o.optLong("em")}|${o.optBoolean("v")}" !in chaves) resto.put(o) }
+            Config.estado(ctx).edit().putString(CHAVE, resto.toString()).apply()
+        }
+    }
+
     /** Muda quando entra mensagem nova (a tela do Chat só se refaz então). */
     fun assinatura(ctx: Context): String = Config.estado(ctx).getString(CHAVE, "") ?: ""
 }

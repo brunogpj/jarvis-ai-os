@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,7 +60,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class Msg(val voce: Boolean, val texto: String, val em: Long)
+class Msg(val voce: Boolean, val texto: String, val em: Long) { val chave: String get() = "$em|$voce" }
 
 private fun lerMsgs(ctx: Context): List<Msg> {
     val h = Historico.ler(ctx)
@@ -98,7 +99,14 @@ fun ChatTela(modifier: Modifier = Modifier) {
     var texto by rememberSaveable { mutableStateOf("") }
     var atalhos by remember { mutableStateOf(Atalhos.ler(ctx)) }
     var editando by remember { mutableStateOf(-1) }
+    var selecionando by remember { mutableStateOf(false) }
+    var marcadas by remember { mutableStateOf(setOf<String>()) }
+    var confirmaTudo by remember { mutableStateOf(false) }
     val lista = rememberLazyListState()
+
+    fun alternar(chave: String) { marcadas = if (chave in marcadas) marcadas - chave else marcadas + chave }
+    fun sairDaSelecao() { selecionando = false; marcadas = emptySet() }
+    fun apagar(chaves: Set<String>) { Historico.remover(ctx, chaves); msgs = lerMsgs(ctx); vista = Historico.assinatura(ctx); sairDaSelecao() }
 
     // mensagens que entram pelo microfone, pelas pílulas ou pelos botões da notificação aparecem sozinhas
     LaunchedEffect(Unit) {
@@ -110,7 +118,7 @@ fun ChatTela(modifier: Modifier = Modifier) {
     }
     LaunchedEffect(msgs.size, aguardando) {
         val n = msgs.size + (if (aguardando) 1 else 0)
-        if (n > 0) lista.animateScrollToItem(n - 1)
+        if (n > 0 && !selecionando) lista.animateScrollToItem(n - 1)
     }
 
     fun enviar() {
@@ -140,15 +148,25 @@ fun ChatTela(modifier: Modifier = Modifier) {
                 }
             } else {
                 LazyColumn(state = lista, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(msgs) { Balao(it) { t -> UltimaFala.repetir(ctx, t) } }
+                    items(msgs) { m ->
+                        ItemMsg(m, selecionando, m.chave in marcadas, { alternar(m.chave) }, { selecionando = true; marcadas = marcadas + m.chave }) { t -> UltimaFala.repetir(ctx, t) }
+                    }
                     if (aguardando) item { Digitando() }
                 }
             }
         }
 
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (UltimaFala.existe(ctx)) Pilula("🔊 Última fala", onClick = { UltimaFala.repetir(ctx) }, destaque = true)
-            atalhos.forEachIndexed { i, f -> Pilula(f, onClick = { perguntarFalando(ctx, f) }, onLongClick = { editando = i }) }
+            if (selecionando) {
+                Pilula("Cancelar", onClick = { sairDaSelecao() })
+                Pilula(if (marcadas.isEmpty()) "Marque os balões" else "🗑 Apagar (${marcadas.size})", onClick = { if (marcadas.isNotEmpty()) apagar(marcadas) }, destaque = marcadas.isNotEmpty())
+                Pilula("Marcar todos", onClick = { marcadas = msgs.map { it.chave }.toSet() })
+                Pilula("🗑 Apagar tudo", onClick = { confirmaTudo = true })
+            } else {
+                if (UltimaFala.existe(ctx)) Pilula("🔊 Última fala", onClick = { UltimaFala.repetir(ctx) }, destaque = true)
+                if (msgs.isNotEmpty()) Pilula("🗑 Apagar", onClick = { selecionando = true })
+                atalhos.forEachIndexed { i, f -> Pilula(f, onClick = { perguntarFalando(ctx, f) }, onLongClick = { editando = i }) }
+            }
         }
 
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -168,6 +186,17 @@ fun ChatTela(modifier: Modifier = Modifier) {
         }
     }
 
+    if (confirmaTudo) {
+        AlertDialog(
+            onDismissRequest = { confirmaTudo = false },
+            containerColor = Paleta.CartaoAlto,
+            title = { Text("Apagar todas as conversas?", color = Paleta.Texto) },
+            text = { Text("Os ${msgs.size} balões deste aparelho serão apagados. Não dá para desfazer.", color = Paleta.Secundario) },
+            confirmButton = { TextButton({ confirmaTudo = false; Historico.limpar(ctx); msgs = lerMsgs(ctx); vista = Historico.assinatura(ctx); sairDaSelecao() }) { Text("Apagar tudo", color = Paleta.Destaque) } },
+            dismissButton = { TextButton({ confirmaTudo = false }) { Text("Cancelar", color = Paleta.Secundario) } }
+        )
+    }
+
     if (editando >= 0) {
         var novo by remember(editando) { mutableStateOf(atalhos[editando]) }
         AlertDialog(
@@ -185,6 +214,18 @@ fun ChatTela(modifier: Modifier = Modifier) {
 }
 
 private val hora = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ItemMsg(m: Msg, selecionando: Boolean, marcada: Boolean, aoAlternar: () -> Unit, aoSegurar: () -> Unit, aoOuvir: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        if (selecionando) Text(if (marcada) "☑" else "☐", style = MaterialTheme.typography.titleLarge, color = if (marcada) Paleta.Destaque else Paleta.Secundario, modifier = Modifier.padding(end = 8.dp, top = 4.dp))
+        Box(Modifier.weight(1f)) {
+            Box(Modifier.combinedClickable(onClick = { if (selecionando) aoAlternar() }, onLongClick = aoSegurar)) { Balao(m, aoOuvir) }
+            if (selecionando) Box(Modifier.matchParentSize().clickable { aoAlternar() })
+        }
+    }
+}
 
 @Composable
 private fun Balao(m: Msg, aoOuvir: (String) -> Unit) {

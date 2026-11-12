@@ -64,7 +64,7 @@ var Midia = (function () {
 
   /** Busca nas fontes (uma rodada em paralelo). Nunca lança: fonte que falha fica vazia e é dita como tal. */
   function buscar(q) {
-    var termo = q.termo, chave = 'midia_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, _norm(termo) + '|' + (q.videos ? 'v' : '') + (q.fotos ? 'f' : ''))).substring(0, 20);
+    var termo = q.termo, chave = 'midia2_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, _norm(termo) + '|' + (q.videos ? 'v' : '') + (q.fotos ? 'f' : ''))).substring(0, 20);
     var c = _cache();
     try { var g = c && c.get(chave); if (g) return JSON.parse(g); } catch (e0) {}
     var key = '';

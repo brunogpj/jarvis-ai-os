@@ -841,3 +841,5 @@ Vocabulário padrão: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-fo
 ### Domain docs
 
 Single-context (um `GLOSSARY.md` + `docs/adr/` na raiz). Ver `docs/agents/domain.md`.
+
+**Resumo do Mercado Pago ignorado (23/11, @602).** "Você tem uma nova mensagem | De 1º a N de <mês>, …" (relatório do período, textos REAIS de 23/11) fazia `_pareceTransacao` devolver true e gerava aviso de formato desconhecido; agora é ignorado. Diagnóstico do mesmo dia: entre 16 e 23/11 a maioria das notificações do MP, Swile e Itaú NÃO chegou ao servidor (coleção `notificacoes`): o canal do app Android (`notif_sombra`) não envia nada desde 10/11 e o MacroDroid entregou só parte. O problema é de entrega no celular, não de parser.

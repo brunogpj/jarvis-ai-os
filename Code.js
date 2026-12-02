@@ -6321,6 +6321,9 @@ function _bancoContaFixa(p) {
 function _pareceTransacao(s) {
   s = String(s || '');
   if (!/R\$\s*\d/.test(s)) return false;
+  // Resumo do Mercado Pago (REAL, 23/11): "Você tem uma nova mensagem | De 1º a 23 de novembro, foram registrados 17 gastos, totalizando R$ …" /
+  // "…há um registro em Cartão de crédito: pagamento de fatura de R$ …". É relatório do período, não transação nova: não avisa "formato desconhecido".
+  if (/voc[eê] tem uma nova mensagem/i.test(s) || /\bde \d{1,2}º? a \d{1,2} de [a-zç]+,/i.test(s)) return false;
   if (/\b(saque|oferta|promo\w*|ganhe|cashback|desconto|cupom|sorteio|limite|dispon[ií]vel|simul\w*|empr[eé]stimo|invest\w*|rendimento|rendeu|vence|vencimento|boleto|fatura (fechou|vence|dispon\w*))\b/i.test(s)) return false;
   return /\b(pagou|pagamento|compra|d[eé]bit\w*|cr[eé]dit\w*|pix|enviou|recebeu|recebido|transfer\w*|saque|cobran[çc]a|estorn\w*)\b/i.test(s);
 }
@@ -6886,7 +6889,12 @@ function _interpretarFinanceiro(msg) {
    * anunciando um número morto (21/09: R$ 676,98 gravado contra R$ 2,50 reais). Falar o saldo
    * novo é o gesto mais natural, e não colide com a consulta: "quanto tenho" nunca traz números.
    * Usa a mensagem ORIGINAL (não a sem-acento) porque _finLerSaldoDeTexto casa "alimentação". */
-  if (/\d/.test(s) && /(registr|anot|atualiz|corrig|meu saldo (e|eh|esta)|saldo (e|eh|esta)|ta em|esta em|sobrou)/.test(s)) {
+  // Só declara saldo quando a frase NOMEIA uma carteira (ou "saldo") e não é um comprovante/compra colado. 25/11: "Registre essa compra:
+  // Comprovante de pagamento 24/novembro/2026 … R$ 31 … Débito no cartão Mercado Pago" virou "voucher R$ 24,00 e mobilidade R$ 2026,00"
+  // (o "cartão" casava _FIN_PALAVRAS_RE e os números da DATA viraram saldos). Comprovante agora é a ação 'comprovante' do Financas.
+  var _ehCompra = /comprovante|\bcompra\b|pagamento|d[eé]bito|cr[eé]dito|\bpix\b|mercado ?pago|\d{1,2}\s*\/\s*(\d{1,2}|[a-z]{3,})\s*\/\s*\d{2,4}/.test(s);
+  var _nomeiaCarteira = /\bsaldo\b|voucher|refeic|alimenta|mobilidade|swile|suav|suail|swaile|vale/.test(s);
+  if (!_ehCompra && _nomeiaCarteira && /\d/.test(s) && /(registr|anot|atualiz|corrig|meu saldo (e|eh|esta)|saldo (e|eh|esta)|ta em|esta em|sobrou)/.test(s)) {
     var lido = _finLerSaldoDeTexto(msg);
     if (lido && (lido.voucher !== null || lido.mobilidade !== null)) {
       return { tipo: 'definir', voucher: lido.voucher, mobilidade: lido.mobilidade };

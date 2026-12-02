@@ -992,6 +992,58 @@ var Financas = (function () {
     return Utilities.formatDate(new Date(Date.now() - dias * 86400000), TZ, 'yyyy-MM-dd');
   }
 
+  /**
+   * COMPROVANTE COLADO (25/11): "Registre essa compra: Comprovante de pagamento 24/novembro/2026 às 18:23:40. R$ 31 BRL20 CRISTINA GONCALVES DE M …
+   * Débito no cartão mercado pago" → propõe o gasto (com confirmação) em vez de cair na leitura de saldo. Valor aceita "R$ 31,20" e o
+   * "R$ 31 BRL20" que o app do Mercado Pago gera ao copiar (centavos separados). Data por número ou por mês escrito. PURA até o "sim".
+   */
+  var _MESES_N = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
+  function lerComprovante(msg) {
+    var t = String(msg || '').replace(/\s+/g, ' ').trim(), n = _norm(t);
+    if (!/comprovante|pagamento (aprovado|realizado|efetuado)|compra aprovada/.test(n) && !(/\b(registr|lanc|anot)/.test(n) && /r\$/.test(n) && /\d{1,2}\s*\/\s*(\d{1,2}|[a-z]{3,})\s*\/\s*\d{4}/.test(n))) return null;
+    var mv = t.match(/R\$\s*([\d.]*\d)(?:,(\d{1,2}))?(?:\s*BRL\s*(\d{2}))?/i);
+    if (!mv) return null;
+    var reais = Number(mv[1].replace(/\./g, '')), cent = mv[2] != null ? mv[2] : (mv[3] != null ? mv[3] : '0');
+    var valor = Math.round((reais + Number(String(cent).padEnd(2, '0')) / 100) * 100) / 100;
+    if (!(valor > 0)) return null;
+    // data: dd/mm/aaaa, dd/mês/aaaa ou "dd de mês de aaaa"
+    var dias = 0, md = n.match(/(?:^|\D)(\d{1,2})\s*(?:\/|de)\s*(\d{1,2}|[a-z]{3,})\s*(?:\/|de)\s*(\d{4})(?!\d)/);
+    if (md) {
+      var mes = /^\d/.test(md[2]) ? Number(md[2]) : _MESES_N[md[2].slice(0, 3)];
+      if (mes) {
+        var hoje = _dataGasto(0), dt = md[3] + '-' + ('0' + mes).slice(-2) + '-' + ('0' + md[1]).slice(-2);
+        dias = Math.round((Date.UTC(+hoje.slice(0, 4), +hoje.slice(5, 7) - 1, +hoje.slice(8, 10)) - Date.UTC(+dt.slice(0, 4), +dt.slice(5, 7) - 1, +dt.slice(8, 10))) / 86400000);
+        if (dias < 0 || dias > 45) return { erro: 'A data do comprovante (' + md[1] + '/' + ('0' + mes).slice(-2) + ') está fora dos últimos 45 dias. Registre direto na caderneta.' };
+      }
+    }
+    // estabelecimento: o primeiro trecho em MAIÚSCULAS depois do valor (o comprovante traz o nome assim)
+    // palavras inteiras em MAIÚSCULAS, a partir da primeira; para na primeira que não for ("Débito", "no", …)
+    var depois = t.slice(t.indexOf(mv[0]) + mv[0].length).replace(/^\s*BRL\s*\d{0,2}\s*/i, '');
+    var toks = depois.split(' '), nome = [], comecou = false;
+    for (var k = 0; k < toks.length && nome.length < 7; k++) {
+      var w = toks[k].replace(/[.,;:]+$/, '');
+      var maiusc = /[A-ZÀ-Ý]/.test(w) && w === w.toUpperCase() && !/^(BRL|R\$)$/i.test(w);
+      if (maiusc) { comecou = true; nome.push(w); } else if (comecou) break;
+    }
+    var desc = nome.length ? nomeCurto(nome.join(' ').replace(/\s+(D[EÉ]BITO|CR[EÉ]DITO|PIX)$/i, '')) : '';
+    var meio = /cr[eé]dito/i.test(t) ? 'Cartão de crédito' : (/d[eé]bito|\bpix\b|saldo em conta/i.test(t) ? 'Pix / débito' : null);
+    var rot = meio === 'Cartão de crédito' ? 'no crédito' : (meio ? (/\bpix\b/i.test(t) && !/d[eé]bito/i.test(t) ? 'no pix' : 'no débito') : null);
+    return { valor: valor, dias: dias, descricao: desc, meio: meio, rotulo: rot, origem: /mercado ?pago/i.test(t) ? 'mp' : 'vz' };
+  }
+  ACOES.comprovante = {
+    propor: function (msg) {
+      var c = lerComprovante(msg);
+      if (!c) return null;
+      if (c.erro) return { resp: c.erro };
+      if (c.valor > 20000) return { resp: 'Esse valor passa de vinte mil reais, o limite do Jarvis. Registre direto na caderneta.' };
+      var p = { tipo: 'gasto', valor: c.valor, meio: c.meio, rotulo: c.rotulo, carteira: null, descricao: c.descricao, categoria: categoriaDe(c.descricao),
+                dias: c.dias, origem: c.origem, id: Utilities.getUuid().replace(/-/g, '').slice(0, 12) };
+      var quando = c.dias === 0 ? 'hoje' : (c.dias === 1 ? 'ontem' : 'em ' + _dataGasto(c.dias).slice(8, 10) + '/' + _dataGasto(c.dias).slice(5, 7));
+      if (!c.meio) { p.aguarda = 'meio'; return { pend: p, resp: 'Comprovante de ' + _brl(p.valor) + (p.descricao ? ' em ' + p.descricao : '') + ', ' + quando + '. Foi no débito, no crédito ou no pix?' }; }
+      return { pend: p, resp: (p.valor >= 500 ? 'Esse valor é alto. ' : '') + 'Confirma o gasto de ' + _brl(p.valor) + (p.descricao ? ' em ' + p.descricao : '') + ', ' + p.rotulo + ', categoria ' + p.categoria + ', ' + quando + '? Diga sim ou não.' };
+    }
+  };
+
   ACOES.gasto = {
     propor: function (msg) {
       var g = interpretarGasto(msg);
@@ -1910,7 +1962,7 @@ var Financas = (function () {
     }
   };
 
-  var ORDEM_ACOES = ['recarga', 'cotas', 'provento', 'receber', 'gasto', 'receita', 'pagar', 'fecharMes', 'aporte', 'aplicar', 'saldoInvest', 'consultor', 'meta', 'reclassificar', 'ensinarCategoria'];
+  var ORDEM_ACOES = ['recarga', 'cotas', 'provento', 'receber', 'comprovante', 'gasto', 'receita', 'pagar', 'fecharMes', 'aporte', 'aplicar', 'saldoInvest', 'consultor', 'meta', 'reclassificar', 'ensinarCategoria'];
 
   var _SIM = /^(sim|isso|isso mesmo|confirmo|confirma|confirmado|pode|pode registrar|pode confirmar|pode gravar|esta certo|ta certo|certo|correto|exato|positivo|com certeza|claro)\b/;
   var _NAO = /^(nao|negativo|cancela|cancelar|cancelado|deixa|deixa pra la|esquece|errado|nao precisa|para|pare)\b/;

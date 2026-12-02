@@ -95,6 +95,20 @@ test('conta já marcada como paga no app: avisa e não registra de novo; falha a
   assert.ok(/já estava marcada como paga/.test(s._avisos[0].falar));
 });
 
+test('resumo do Mercado Pago ("Você tem uma nova mensagem | De 1º a 23 de …") não é transação nem formato desconhecido (textos REAIS de 23/11)', function () {
+  var s = sb();
+  ['De 1º a 23 de novembro, foram registrados 17 gastos, totalizando R$ 4.441,21.',
+   'De 1º a 23 de novembro, há um registro em Cartão de crédito: pagamento de fatura de R$ 1.431,84, em 8 de novembro.',
+   'De 1º a 23 de novembro, foi registrada uma transferência para conta própria, de R$ 1.200,00, em 8 de novembro. A descrição é “Pix enviado”.'
+  ].forEach(function (t) {
+    assert.strictEqual(s._bancoParse('Mercado Pago', 'Você tem uma nova mensagem', t), null, t);
+    assert.strictEqual(s._bancoParaCaderneta(N('Você tem uma nova mensagem', t)), null);
+  });
+  assert.strictEqual(s._avisos.length, 0, 'nenhum aviso de formato desconhecido');
+  // e o formato real de compra no débito continua entrando
+  assert.strictEqual(J(s._bancoParse('Mercado Pago', 'Você pagou Gabrielacalixto', 'Debitamos R$ 5,00 da sua conta.')).auto, true);
+});
+
 test('Pix enviado para ele mesmo (FIN_NOME_DONO) é transferência entre contas, não gasto', function () {
   var s = sb({ props: { FIN_NOME_DONO: 'fulano de tal silva' } });
   var r = J(s._bancoParaCaderneta(N('Pix enviado', 'Você enviou R$ 500,00 para Fulano de Tal Silva.')));

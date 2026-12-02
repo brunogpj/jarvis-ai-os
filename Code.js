@@ -705,9 +705,17 @@ function _interpretarBiblia(msgVoz) {
   return null;
 }
 
+/* TRADUÇÃO DA BIBLE-API. Até 11/2026 era "almeida"; a API tirou essa tradução ("translation not found", HTTP 404) e o
+ * versículo de todo briefing da noite saiu como erro. A Almeida que sobrou é a arc1911 (Revista e Corrigida de 1911,
+ * grafia antiga: "elle", "Succedeu"). Trocável sem código pela Script Property BIBLIA_API_TRADUCAO (ex.: blivre). */
+function _bibliaTraducao() {
+  var t = String(PropertiesService.getScriptProperties().getProperty('BIBLIA_API_TRADUCAO') || '').trim();
+  return /^[a-z0-9-]{2,20}$/.test(t) ? t : 'arc1911';
+}
+
 function _lerVersiculoBiblia(apiRef) {
   try {
-    var url = 'https://bible-api.com/' + encodeURIComponent(String(apiRef)) + '?translation=almeida';
+    var url = 'https://bible-api.com/' + encodeURIComponent(String(apiRef)) + '?translation=' + _bibliaTraducao();
     var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
     if (r.getResponseCode() !== 200) return { ok: false, erro: 'HTTP ' + r.getResponseCode() };
     var j = JSON.parse(r.getContentText() || '{}');
@@ -726,7 +734,7 @@ function lerBiblia(args) {
   var ref = String(args.referencia || '').trim();
   if (!ref || args.aleatorio === true || args.aleatorio === 'true') {
     try {
-      var r = UrlFetchApp.fetch('https://bible-api.com/?random=verse&translation=almeida', { muteHttpExceptions: true });
+      var r = UrlFetchApp.fetch('https://bible-api.com/?random=verse&translation=' + _bibliaTraducao(), { muteHttpExceptions: true });
       if (r.getResponseCode() !== 200) return { ok: false, erro: 'HTTP ' + r.getResponseCode() };
       var j = JSON.parse(r.getContentText() || '{}');
       if (!j.text) return { ok: false, erro: 'sem versículo na resposta' };
@@ -1512,7 +1520,9 @@ function _montarBriefingChegada() {
   try {
     if (typeof Tarefas !== 'undefined') {
       var ts = Tarefas.listar({}) || [];
-      partes.push(ts.length
+      // Mesma regra do briefing: tarefa que já passou vira pergunta ("já concluiu?"), não "pendente" para sempre (01/12).
+      if (typeof Briefing !== 'undefined' && Briefing.fraseTarefas) partes.push(Briefing.fraseTarefas(ts, Utilities.formatDate(agora, TZ, 'yyyy-MM-dd')));
+      else partes.push(ts.length
         ? ('Você tem ' + ts.length + ' tarefa' + (ts.length > 1 ? 's' : '') + ' pendente' + (ts.length > 1 ? 's' : '') + ': ' +
            ts.slice(0, 3).map(function (x) { return x.titulo; }).join('; ') + (ts.length > 3 ? '; entre outras.' : '.'))
         : 'Nenhuma tarefa pendente.');

@@ -81,18 +81,48 @@ var Briefing = (function () {
     return 'Na sua agenda de ' + quando + ': ' + _juntar(itens) + '.' + extra;
   }
 
-  /** Frase das tarefas pendentes a partir do Google Tasks. PURA. hojeISO = 'yyyy-MM-dd'. */
-  function fraseTarefas(tarefas, hojeISO, erro) {
+  /* TAREFA QUE JÁ PASSOU (01/12). "Reunião na escola (16:30)" foi criada em 26/11, a reunião aconteceu e o resumo
+   * seguiu dizendo "1 tarefa pendente" todo dia. Passou = prazo antes de hoje, ou, sem prazo, um horário no título e
+   * nenhuma mudança há mais de 24 h (o Google Tasks só guarda a DATA do prazo; o horário mora no título). PURA. */
+  var _RE_HORA_TITULO = /\b\d{1,2}\s*(?::|h)\s*\d{2}\b|\b\d{1,2}\s*h\b/i;
+  function tarefasPassadas(tarefas, hojeISO, agoraMs) {
+    var agora = agoraMs || Date.now(), passadas = [], vigentes = [];
+    (tarefas || []).forEach(function (t) {
+      if (!t || !t.titulo || t.status === 'completed') return;
+      var venc = String(t.vencimento || '').slice(0, 10);
+      var atual = Date.parse(t.atualizada || '');
+      var passou = venc ? venc < hojeISO
+                        : (_RE_HORA_TITULO.test(t.titulo) && isFinite(atual) && agora - atual > 24 * 3600000);
+      (passou ? passadas : vigentes).push(t);
+    });
+    return { passadas: passadas, vigentes: vigentes };
+  }
+
+  // "Reunião na escola (16:30)" → "Reunião na escola": é o nome que ele fala para concluir.
+  function _nomeFalado(t) { return String(t.titulo).replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim(); }
+
+  function _frasePassadas(passadas) {
+    if (!passadas.length) return '';
+    if (passadas.length === 1) {
+      var n1 = _nomeFalado(passadas[0]);
+      return 'A tarefa ' + n1 + ' já passou. Já concluiu? Se sim, diga "concluí ' + n1 + '" que eu marco como feita.';
+    }
+    return 'Já passaram: ' + _juntar(passadas.slice(0, 3).map(_nomeFalado)) + '. Já concluiu? Diga "concluí" e o nome da tarefa que eu marco como feita.';
+  }
+
+  /** Frase das tarefas a partir do Google Tasks. PURA. hojeISO = 'yyyy-MM-dd'. */
+  function fraseTarefas(tarefas, hojeISO, erro, agoraMs) {
     if (erro) return 'Não consegui consultar suas tarefas agora.';
-    var pend = (tarefas || []).filter(function (t) { return t && t.titulo && t.status !== 'completed'; });
-    if (!pend.length) return 'Você não tem tarefas pendentes.';
-    var vencendo = pend.filter(function (t) { return t.vencimento && String(t.vencimento).slice(0, 10) <= hojeISO; });
+    var sep = tarefasPassadas(tarefas, hojeISO, agoraMs);
+    var pend = sep.vigentes, extra = _frasePassadas(sep.passadas);
+    if (!pend.length) return extra || 'Você não tem tarefas pendentes.';
+    var vencendo = pend.filter(function (t) { return t.vencimento && String(t.vencimento).slice(0, 10) === hojeISO; });
     var n = pend.length;
     var base = n === 1 ? 'Você tem uma tarefa pendente' : ('Você tem ' + n + ' tarefas pendentes');
-    if (vencendo.length) {
-      return base + '. Para hoje ou atrasadas: ' + _juntar(vencendo.slice(0, 3).map(function (t) { return t.titulo; })) + '.';
-    }
-    return base + ': ' + _juntar(pend.slice(0, 3).map(function (t) { return t.titulo; })) + (n > 3 ? ', entre outras.' : '.');
+    var frase = vencendo.length
+      ? base + '. Para hoje: ' + _juntar(vencendo.slice(0, 3).map(function (t) { return t.titulo; })) + '.'
+      : base + ': ' + _juntar(pend.slice(0, 3).map(function (t) { return t.titulo; })) + (n > 3 ? ', entre outras.' : '.');
+    return extra ? frase + ' ' + extra : frase;
   }
 
   /* Frases em que o modelo fala da vida do dono (agenda, compromisso, tarefa). Ele só recebe
@@ -343,7 +373,7 @@ var Briefing = (function () {
     };
   }
 
-  return { gerar: gerar, intencoes: intencoes, fraseAgenda: fraseAgenda, fraseTarefas: fraseTarefas,
+  return { gerar: gerar, intencoes: intencoes, fraseAgenda: fraseAgenda, fraseTarefas: fraseTarefas, tarefasPassadas: tarefasPassadas,
            removerFrasesPessoais: removerFrasesPessoais, tirarSaudacao: tirarSaudacao, montar: montar, coletar: coletar,
            caberNoTeto: caberNoTeto,
            VERSICULOS_REFLEXAO: VERSICULOS_REFLEXAO };

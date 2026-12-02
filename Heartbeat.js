@@ -111,8 +111,15 @@ var Heartbeat = (function () {
       if (!i.atrasado) return;
       var rearmou = !i.temTrigger ? _rearmar(i.nome) : false;
       // Gatilho DIARIO presente mas parado: recria, no maximo 1x por dia (nao entra em laco de recriar).
+      /* A trava de 1x/dia fica em Script Property, NÃO no CacheService: ele guarda no máximo 6 h, então os 23 h pedidos
+       * viravam 6 h e o gatilho diário era apagado e recriado a cada verificação (27/11 a 01/12: o insight ficou 4 dias
+       * sem rodar e o dono recebeu "Rotina parada — re-armado" várias vezes por dia). Recriar sem parar pode adiar o
+       * próprio disparo, porque o gatilho novo só roda na próxima janela do horário marcado. */
       if (!rearmou && JOBS[i.nome] && JOBS[i.nome].diario) {
-        try { var ckF = CacheService.getScriptCache(), kF = 'hb_forcar_' + i.nome; if (!ckF.get(kF)) { ckF.put(kF, '1', 23 * 3600); rearmou = _rearmar(i.nome, true); } } catch (eF) {}
+        try {
+          var kF = 'HB_FORCADO_' + i.nome, ultF = Number(P.getProperty(kF) || 0);
+          if (!(ultF && Date.now() - ultF < 23 * 3600000)) { P.setProperty(kF, String(Date.now())); rearmou = _rearmar(i.nome, true); }
+        } catch (eF) {}
       }
       // dedup do aviso: no máx 1 a cada 6h por job (não floodar o WhatsApp do dono).
       try { var ck = CacheService.getScriptCache(), chave = 'hb_aviso_' + i.nome; if (ck.get(chave)) return; ck.put(chave, '1', 6 * 3600); } catch (e) {}

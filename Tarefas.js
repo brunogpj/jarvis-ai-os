@@ -41,7 +41,7 @@ var Tarefas = (function () {
     var q = '?showCompleted=' + (opts.incluirConcluidas ? 'true' : 'false') + '&maxResults=' + (opts.max || 50);
     var r = _req('get', '/lists/' + encodeURIComponent(lista) + '/tasks' + q);
     return (r.items || []).map(function (t) {
-      return { id: t.id, titulo: t.title || '(sem título)', notas: t.notes || '', status: t.status, vencimento: t.due || '' };
+      return { id: t.id, titulo: t.title || '(sem título)', notas: t.notes || '', status: t.status, vencimento: t.due || '', atualizada: t.updated || '' };
     });
   }
 

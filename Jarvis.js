@@ -1588,6 +1588,12 @@ var Jarvis = (function () {
     return 'P2_' + Utilities.base64EncodeWebSafe(String(email || 'u')).replace(/[^A-Za-z0-9]/g, '').substring(0, 20) + '_' + name;
   }
 
+  /* SÓ LEITURA (01/12). Alerta dinâmico chama o agente sem ninguém do outro lado: em 26/11 um lembrete virou ordem e o
+   * agente criou um evento na agenda sozinho. Nesse modo só passa ferramenta que CONSULTA (lista fechada por prefixo:
+   * nome novo de ação nunca entra por engano). baixarMidiasWhatsApp grava no Drive e fica fora apesar do nome. */
+  var _RE_LEITURA = /^(listar|ler|buscar|pesquisar|consultar|lembrarDe|resumir|status|ver|ouvir|read_skill)/;
+  function ehSoLeitura(nome) { return _RE_LEITURA.test(String(nome || '')); }
+
   function _execTool(name, args, userEmail, isOwner, interativo) {
     args = args || {};
     // Tolera erros comuns de nome (o modelo às vezes alucina variações).
@@ -3763,6 +3769,8 @@ var Jarvis = (function () {
 
     var isOwner = _isOwner(userEmail);
     var tools = _toolDeclarations(isOwner, mensagem, historico);
+    var _soLeitura = !!(opts && opts.soLeitura);
+    if (_soLeitura) tools = (tools || []).filter(function (t) { return ehSoLeitura(t && t.name); });
     var sys = _systemPrompt(userEmail, isOwner);
     if (isOwner && typeof SkillsManager !== 'undefined') {
       try { sys = SkillsManager.injectSkillsIntoPrompt(sys, 'AgenteJarvis', mensagem); } catch (e) {}
@@ -3969,7 +3977,8 @@ var Jarvis = (function () {
           _registrarEvento({ tool: 'loop:orcamento', ms: 0, ok: false, resumo: fc.name, userEmail: userEmail, interativo: interativo, turnId: _turnId });
         } else {
           var _t0 = Date.now();
-          try { result = _execTool(fc.name, fc.args || {}, userEmail, isOwner, gateP2); }
+          if (_soLeitura && !ehSoLeitura(fc.name)) result = { status: 'recusado', erro: 'Disparo automático (alerta): só posso consultar, nunca executar "' + fc.name + '". Responda só com informação.' };
+          else try { result = _execTool(fc.name, fc.args || {}, userEmail, isOwner, gateP2); }
           catch (e) { result = { status: 'error', erro: e.message }; }
           result = _vigiarConteudoExterno(fc.name, result);   // página/e-mail com ordens para a IA ganha aviso (regex + JEV)
           _sigVistas[_sig] = 1; _orcTools++;
@@ -4002,7 +4011,7 @@ var Jarvis = (function () {
                        : '⚠️ Atingi o limite de passos sem concluir. Tente reformular o pedido.';
   }
 
-  return { ask: ask, _isOwner: _isOwner, _toolsPermitidas: _toolsPermitidas, ultimoGate: function () { return _ultimoGate; }, julgarInjecao: julgarInjecao, _hookAcaoSemFonte: _hookAcaoSemFonte, _hookInjecaoJev: _hookInjecaoJev, _vigiarConteudoExterno: _vigiarConteudoExterno, _agendaSemFonte: agendaSemFonte, registrarEvento: _registrarEvento, lerPrefs: _lerPrefs, prepararVozCelular: _falarNoCelular, controlarDispositivo: _controlarDispositivo, capturarConhecimento: _capturarConhecimento, buscarConhecimento: _buscarConhecimento, gerarPodcastWiki: _gerarPodcastWiki, ultimoTrace: function () { return (_ultimoTrace || []).slice(); } };
+  return { ask: ask, ehSoLeitura: ehSoLeitura, _isOwner: _isOwner, _toolsPermitidas: _toolsPermitidas, ultimoGate: function () { return _ultimoGate; }, julgarInjecao: julgarInjecao, _hookAcaoSemFonte: _hookAcaoSemFonte, _hookInjecaoJev: _hookInjecaoJev, _vigiarConteudoExterno: _vigiarConteudoExterno, _agendaSemFonte: agendaSemFonte, registrarEvento: _registrarEvento, lerPrefs: _lerPrefs, prepararVozCelular: _falarNoCelular, controlarDispositivo: _controlarDispositivo, capturarConhecimento: _capturarConhecimento, buscarConhecimento: _buscarConhecimento, gerarPodcastWiki: _gerarPodcastWiki, ultimoTrace: function () { return (_ultimoTrace || []).slice(); } };
 })();
 
 /**

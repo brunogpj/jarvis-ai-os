@@ -78,7 +78,7 @@ test('Briefing.fraseTarefas: nenhuma, vencendo hoje e lista curta', function () 
   assert.strictEqual(s.Briefing.fraseTarefas([], '2026-09-28'), 'Você não tem tarefas pendentes.');
   assert.strictEqual(
     s.Briefing.fraseTarefas([{ titulo: 'Pagar luz', vencimento: '2026-09-28T00:00:00.000Z' }, { titulo: 'Ler' }], '2026-09-28'),
-    'Você tem 2 tarefas pendentes. Para hoje ou atrasadas: Pagar luz.');
+    'Você tem 2 tarefas pendentes. Para hoje: Pagar luz.');
   assert.strictEqual(s.Briefing.fraseTarefas([{ titulo: 'Ler' }], '2026-09-28'), 'Você tem uma tarefa pendente: Ler.');
   assert.strictEqual(s.Briefing.fraseTarefas(null, '2026-09-28', 'falhou'), 'Não consegui consultar suas tarefas agora.');
 });

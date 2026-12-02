@@ -65,12 +65,15 @@ var AlertasVoz = (function () {
      * uma saudacao gerada na hora. So se aplica a texto FIXO; dinamico ja resolve isso sozinho.
      * Datas no texto de um alerta dinamico sao instrucao, nao conteudo, e ficam intactas. */
     var _dinamico = !!o.dinamico;
-    if (!_dinamico && o.literal !== true) {   // literal: texto já pronto e datado de propósito (repetição de briefing)
+    /* SO VALE PARA ALERTA RECORRENTE E SO PARA DIA/MES. Em 26/11 "Bruno, lembrete da sua reuniao na escola
+     * as 16:30" (de uma vez so) virou dinamico pela hora escrita: no disparo foi ao agente como ORDEM, que criou um
+     * evento na agenda e falou "Anotado! Criei o evento" no lugar do lembrete. Hora num lembrete e conteudo, e um
+     * alerta de uma vez so nao repete data velha. */
+    if (!_dinamico && o.literal !== true && !_data) {   // literal: texto já pronto e datado de propósito (repetição de briefing)
       var _sT = String(texto).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       var _temDiaSemana = /(segunda|terca|quarta|quinta|sexta|sabado|domingo)-?(feira)?/.test(_sT);
       var _temMes = /(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)/.test(_sT);
-      var _temHoraEscrita = /[0-9]{1,2}[ ]*:[ ]*[0-9]{2}|[0-9]{1,2}[ ]*(horas|hora)([^a-z]|$)/.test(_sT);
-      if (_temDiaSemana || _temMes || _temHoraEscrita) _dinamico = true;
+      if (_temDiaSemana || _temMes) _dinamico = true;
     }
 
     /* TAG OBRIGATORIA, inferida quando nao vier.
@@ -146,7 +149,7 @@ var AlertasVoz = (function () {
     for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) { a = arr[i]; break; } }
     if (!a) return { ok: false, erro: 'Alerta não encontrado.' };
     var fala = a.texto;
-    if (a.dinamico) { try { fala = String(Jarvis.ask(_owner(), a.texto, [], null, { interativo: false }) || a.texto); } catch (e) { fala = a.texto; } }
+    if (a.dinamico) { try { fala = String(Jarvis.ask(_owner(), a.texto, [], null, { interativo: false, soLeitura: true }) || a.texto); } catch (e) { fala = a.texto; } }
     try { if (typeof _prepararTextoFala === 'function') fala = _prepararTextoFala(fala); } catch (e) {}
     var r; try { r = Jarvis.controlarDispositivo({ acao: 'falar', texto: fala, motor: _motorDaFala(a) }); } catch (e) { return { ok: false, erro: e.message }; }
     return { ok: !!(r && r.status === 'success'), enviado: true };
@@ -307,7 +310,8 @@ var AlertasVoz = (function () {
               } catch (eRb) {}
             } catch (eBg) { gerado = ''; }
           } else {
-            try { gerado = String(Jarvis.ask(_owner(), a.texto, [], null, { interativo: false }) || ''); } catch (e) { gerado = ''; }
+            // SÓ LEITURA: ninguém está do outro lado para confirmar, então o alerta pode consultar, nunca agir.
+            try { gerado = String(Jarvis.ask(_owner(), a.texto, [], null, { interativo: false, soLeitura: true }) || ''); } catch (e) { gerado = ''; }
           }
           var limpo = (typeof _prepararTextoFala === 'function') ? _prepararTextoFala(gerado) : gerado;
           fala = (limpo && limpo.length >= 15) ? limpo : 'Bruno, não consegui montar isso agora. Me pergunte daqui a pouco.';

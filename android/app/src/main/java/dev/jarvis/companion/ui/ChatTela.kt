@@ -187,7 +187,7 @@ fun ChatTela(modifier: Modifier = Modifier) {
             )
             // 18/12/2026 (0.18): o orbe abre o Ao vivo — conversa por voz em tempo real (Gemini Live), com interrupção e câmera.
             Box(Modifier.size(48.dp).clip(CircleShape).background(Paleta.BalaoVoce).border(1.dp, Paleta.Destaque, CircleShape)
-                .clickable { ctx.startActivity(Intent(ctx, dev.jarvis.companion.AoVivoActivity::class.java)) }
+                .clickable { ctx.startActivity(Intent(ctx, dev.jarvis.companion.AoVivoActivity::class.java).putExtra(dev.jarvis.companion.AoVivoActivity.EXTRA_AUTO, true)) }
                 .semantics { contentDescription = "Conversa ao vivo com o Jarvis" },
                 contentAlignment = Alignment.Center) { Orbe(30.dp, pulsando = true) }
             BotaoRedondo("🎙", "Falar com o Jarvis", { ctx.startActivity(Intent(ctx, ConversaActivity::class.java)) })

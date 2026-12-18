@@ -3,7 +3,10 @@ package dev.jarvis.companion
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.webkit.ValueCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
@@ -34,6 +37,19 @@ class AoVivoActivity : ComponentActivity() {
     private lateinit var web: WebView
     private var pedidoPendente: PermissionRequest? = null
     private var alto: Boolean = false
+    private var paginaPronta = false
+    private var escolhaArquivo: ValueCallback<Array<Uri>>? = null
+
+    companion object {
+        /** O que chegou pelo Compartilhar (CompartilharAoVivoActivity) e ainda não foi entregue à página. Só o próprio app escreve aqui. */
+        val pendentes: MutableList<JSONObject> = java.util.Collections.synchronizedList(mutableListOf())
+        const val EXTRA_AUTO = "auto"
+    }
+
+    private val escolher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        escolhaArquivo?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+        escolhaArquivo = null
+    }
 
     private val pedirPermissoes = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
         pedidoPendente?.let { responder(it) }
@@ -56,8 +72,15 @@ class AoVivoActivity : ComponentActivity() {
             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? = loader.shouldInterceptRequest(req.url)
             // A ponte JarvisNativo só pode servir à página do próprio app: qualquer navegação para fora é barrada.
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean = req.url.host != "appassets.androidplatform.net"
+            override fun onPageFinished(view: WebView, url: String) { paginaPronta = true; entregarPendentes() }
         }
         web.webChromeClient = object : WebChromeClient() {
+            // 📎 da página: o seletor de documentos do sistema (imagem ou texto). O arquivo é lido pela página, no aparelho.
+            override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
+                escolhaArquivo?.onReceiveValue(null)
+                escolhaArquivo = cb
+                return try { escolher.launch(arrayOf("image/*", "text/*")); true } catch (_: Exception) { escolhaArquivo = null; false }
+            }
             override fun onPermissionRequest(request: PermissionRequest) {
                 runOnUiThread {
                     val faltam = mutableListOf<String>()
@@ -74,8 +97,31 @@ class AoVivoActivity : ComponentActivity() {
             override fun handleOnBackPressed() { sair() }
         })
         Config.evento(this, "ao vivo: tela aberta")
-        web.loadUrl("https://appassets.androidplatform.net/assets/aovivo/index.html")
+        val auto = intent.getBooleanExtra(EXTRA_AUTO, false)
+        web.loadUrl("https://appassets.androidplatform.net/assets/aovivo/index.html" + if (auto) "?auto=1" else "")
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        entregarPendentes()
+    }
+
+    /** Entrega à página o que veio pelo Compartilhar (ela manda na hora se a conversa estiver aberta, senão guarda até o Começar). */
+    private fun entregarPendentes() {
+        if (!paginaPronta) return
+        while (true) {
+            val item = synchronized(pendentes) { if (pendentes.isEmpty()) null else pendentes.removeAt(0) } ?: break
+            web.evaluateJavascript("window.lvCompartilhado && window.lvCompartilhado(${item})", null)
+        }
+    }
+
+    /** navegarPara: abre o Google Maps em navegação (senão, a busca do lugar em qualquer app de mapa). */
+    private fun abrirRota(destino: String): Boolean = try {
+        val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(destino))).setPackage("com.google.android.apps.maps")
+        if (nav.resolveActivity(packageManager) != null) startActivity(nav)
+        else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(destino))))
+        true
+    } catch (_: Exception) { false }
 
     private fun tem(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
@@ -118,6 +164,16 @@ class AoVivoActivity : ComponentActivity() {
         /** op: iniciar | ferramenta | fim. Roda fora da thread de UI e responde chamando window.__nativo(id, json). */
         @JavascriptInterface
         fun pedir(id: String, op: String, json: String) {
+            if (op == "navegar") {
+                val destino = try { JSONObject(json).optString("destino") } catch (_: Exception) { "" }.take(300)
+                runOnUiThread {
+                    val ok = destino.isNotBlank() && abrirRota(destino)
+                    Config.evento(applicationContext, "ao vivo: rota " + if (ok) "aberta" else "falhou")
+                    val resp = JSONObject().put("ok", ok).apply { if (!ok) put("erro", "não consegui abrir o mapa") }.toString()
+                    if (!isDestroyed) web.evaluateJavascript("window.__nativo(${JSONObject.quote(id)}, ${JSONObject.quote(resp)})", null)
+                }
+                return
+            }
             if (op !in setOf("iniciar", "ferramenta", "fim")) return
             Thread {
                 val corpo = try { JSONObject(json) } catch (_: Exception) { JSONObject() }

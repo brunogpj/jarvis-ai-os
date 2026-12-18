@@ -88,3 +88,11 @@ test('custo: Duplex por minuto com mínimo de 15 s; Live 1 pelo uso; encerrar so
   assert.strictEqual(gastos.length, 1);
   assert.strictEqual(JSON.parse(sb.PropertiesService.getScriptProperties().getProperty('LIVE_USO')).seg, 90);
 });
+
+test('navegarPara é declarada para o modelo, mas o servidor nunca a executa (roda no aparelho)', () => {
+  const { sb, execs } = carregar();
+  assert.ok(sb.Live.ferramentas().some(x => x.name === 'navegarPara'));
+  assert.strictEqual(sb.Live.ferramenta('navegarPara', { destino: 'Rua X' }).status, 'recusado');
+  assert.strictEqual(execs.length, 0);
+  assert.match(sb.Live.instrucoes('Dono'), /COMPARTILHAR/);
+});

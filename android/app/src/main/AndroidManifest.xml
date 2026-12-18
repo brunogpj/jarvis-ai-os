@@ -72,6 +72,23 @@
         <activity android:name=".AoVivoActivity" android:exported="false" android:launchMode="singleTop"
             android:theme="@android:style/Theme.Material.NoActionBar" android:configChanges="orientation|screenSize|keyboardHidden" />
 
+        <!-- Compartilhar → "Jarvis ao vivo" (0.18.1): print, foto ou texto de qualquer app vai para a conversa ao vivo. Exportada por ser
+             alvo do Compartilhar; só lê o conteúdo e abre a tela SEM iniciar sessão (ver CompartilharAoVivoActivity). -->
+        <activity android:name=".CompartilharAoVivoActivity" android:exported="true" android:label="Jarvis ao vivo"
+            android:excludeFromRecents="true" android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Conversa por toque: janela transparente que chama o reconhecimento de fala do sistema. -->
         <activity
             android:name=".ConversaActivity"

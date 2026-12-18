@@ -96,3 +96,18 @@ test('navegarPara é declarada para o modelo, mas o servidor nunca a executa (ro
   assert.strictEqual(execs.length, 0);
   assert.match(sb.Live.instrucoes('Dono'), /COMPARTILHAR/);
 });
+
+test('webrtc só abre canal para interação criada pelo iniciar e com oferta SDP', () => {
+  const urls = [];
+  const { sb } = carregar({ fetch: (url) => { urls.push(url);
+    if (/auth_tokens$/.test(url)) return { body: { auth_token: 'auth_tokens/' + 'a'.repeat(64) } };
+    if (/:webrtc$/.test(url)) return { body: { answer_sdp: 'v=0 resposta' } };
+    return { body: { id: 'v1_InteracaoDeTeste123' } }; } });
+  assert.match(sb.Live.webrtc('v1_OutraQualquer12345', 'v=0 x').erro, /desconhecida/);
+  sb.Live.iniciar({});
+  assert.match(sb.Live.webrtc('v1_InteracaoDeTeste123', 'nada').erro, /oferta/);
+  const r = sb.Live.webrtc('v1_InteracaoDeTeste123', 'v=0 oferta');
+  assert.ok(r.ok);
+  assert.match(r.corpo, /answer_sdp/);
+  assert.ok(urls.some(u => /v1_InteracaoDeTeste123:webrtc$/.test(u)));
+});

@@ -115,6 +115,25 @@
     });
   }
 
+  // O endpoint de sinalização do WebRTC do Gemini não manda CORS para a origem do app (appassets.androidplatform.net): o fetch era
+  // barrado e a voz nunca chegava (18/12). As chamadas ao Gemini passam pelo Kotlin (JarvisNativo, op http), onde não há CORS.
+  // Só para generativelanguage.googleapis.com; o resto segue o fetch normal.
+  var fetchOriginal = window.fetch.bind(window);
+  window.fetch = async function (entrada, opcoes) {
+    var url = typeof entrada === "string" ? entrada : (entrada && entrada.url) || String(entrada);
+    if (!/^https:\/\/generativelanguage\.googleapis\.com\//.test(url)) return fetchOriginal(entrada, opcoes);
+    var req = (entrada instanceof Request) ? entrada : null;
+    opcoes = opcoes || {};
+    var metodo = (opcoes.method || (req && req.method) || "GET").toUpperCase();
+    var cab = {}, h = new Headers(opcoes.headers || (req && req.headers) || {});
+    h.forEach(function (v, k) { cab[k] = v; });
+    var corpo = opcoes.body != null ? opcoes.body : (req && metodo !== "GET" ? await req.clone().text() : null);
+    if (corpo != null && typeof corpo !== "string") corpo = await new Response(corpo).text();
+    var r = await nativo("http", { url: url, metodo: metodo, cabecalhos: cab, corpo: corpo });
+    if (!r || r.status == null) throw new TypeError("falha de rede (ponte): " + ((r && r.erro) || "sem resposta"));
+    return new Response(r.status === 204 ? null : (r.corpo || ""), { status: r.status, headers: r.cabecalhos || {} });
+  };
+
   function estado(e, msg) { LV.estado = e; document.body.setAttribute("data-estado", e); if (msg != null) el.status.textContent = msg; }
   function tempo(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + " min " + String(s % 60).padStart(2, "0") + " s"; }
   function legenda(id, fonte, texto, parcial) {

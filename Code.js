@@ -3538,6 +3538,8 @@ function doPost(e) {
           _outLv = Live.iniciar({ modo: body.modo === 'duplex' ? 'duplex' : 'padrao', nome: _nomeLv });
         } else if (body.op === 'ferramenta') {
           _outLv = { ok: true, resultado: Live.ferramenta(String(body.nome || ''), body.args || {}, _donoLv) };
+        } else if (body.op === 'webrtc') {
+          _outLv = Live.webrtc(body.interactionId, body.oferta);
         } else if (body.op === 'fim') {
           var _chLv = 'live_fim_' + String(body.interactionId || '').slice(-40);
           var _cLv = CacheService.getScriptCache();

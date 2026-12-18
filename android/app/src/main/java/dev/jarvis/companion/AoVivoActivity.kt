@@ -123,6 +123,47 @@ class AoVivoActivity : ComponentActivity() {
         true
     } catch (_: Exception) { false }
 
+    /**
+     * Ponte HTTP para as chamadas do SDK ao Gemini (o WebView barra por CORS). Só https://generativelanguage.googleapis.com/.
+     * O POST ":webrtc" (abrir o canal de voz) vai pelo servidor do Jarvis, que usa a chave paga: com o token temporário o
+     * Google devolve 502 (medido em 18/12; ver Live.webrtc). As demais chamadas seguem direto com o token.
+     */
+    private fun http(json: String): String {
+        return try {
+            val o = JSONObject(json)
+            val url = java.net.URL(o.getString("url"))
+            if (url.protocol != "https" || url.host != "generativelanguage.googleapis.com") return JSONObject().put("erro", "endereço não permitido").toString()
+            val metodo = o.optString("metodo", "GET").uppercase()
+            if (metodo !in setOf("GET", "POST", "DELETE", "PATCH")) return JSONObject().put("erro", "método não permitido").toString()
+            val corpo = if (o.isNull("corpo")) null else o.optString("corpo")
+            if (metodo == "POST" && url.path.endsWith(":webrtc")) {
+                val id = url.path.substringAfterLast("/").substringBefore(":webrtc")
+                val oferta = try { JSONObject(corpo ?: "{}").optString("offer_sdp") } catch (_: Exception) { "" }
+                var r: JSONObject? = null
+                for (i in 0 until 2) { r = Api.post(applicationContext, JSONObject().put("action", "android_live").put("op", "webrtc").put("interactionId", id).put("oferta", oferta), leituraMs = 45000); if (r != null) break }
+                val st = r?.optInt("status", 0)?.takeIf { it > 0 } ?: if (r?.optBoolean("ok") == true) 200 else 502
+                if (st != 200) Config.evento(applicationContext, "ao vivo: canal de voz falhou (${r?.optString("erro")?.ifBlank { null } ?: "HTTP $st"})")
+                return JSONObject().put("status", st).put("cabecalhos", JSONObject().put("content-type", "application/json"))
+                    .put("corpo", r?.optString("corpo")?.ifBlank { null } ?: JSONObject().put("error", JSONObject().put("message", r?.optString("erro") ?: "sem resposta do Jarvis")).toString()).toString()
+            }
+            val c = url.openConnection() as java.net.HttpURLConnection
+            c.requestMethod = if (metodo == "PATCH") "POST" else metodo
+            if (metodo == "PATCH") c.setRequestProperty("X-HTTP-Method-Override", "PATCH")
+            c.connectTimeout = 15000; c.readTimeout = 30000
+            o.optJSONObject("cabecalhos")?.let { h -> h.keys().forEach { k -> if (!k.equals("host", true) && !k.equals("content-length", true)) c.setRequestProperty(k, h.getString(k)) } }
+            if (corpo != null && metodo != "GET") { c.doOutput = true; c.outputStream.use { it.write(corpo.toByteArray(Charsets.UTF_8)) } }
+            val st = c.responseCode
+            val txt = (if (st in 200..399) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            val cab = JSONObject()
+            c.headerFields.forEach { (k, v) -> if (k != null && v != null && v.isNotEmpty()) cab.put(k.lowercase(), v.joinToString(", ")) }
+            c.disconnect()
+            if (st >= 400) Config.evento(applicationContext, "ao vivo: Gemini HTTP $st $metodo …${url.path.takeLast(12)}")
+            JSONObject().put("status", st).put("cabecalhos", cab).put("corpo", txt).toString()
+        } catch (e: Exception) {
+            JSONObject().put("erro", e.javaClass.simpleName + ": " + (e.message ?: "")).toString()
+        }
+    }
+
     private fun tem(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
     private fun responder(req: PermissionRequest) {
@@ -174,6 +215,7 @@ class AoVivoActivity : ComponentActivity() {
                 }
                 return
             }
+            if (op == "http") { Thread { val resp = http(json); runOnUiThread { if (!isDestroyed) web.evaluateJavascript("window.__nativo(${JSONObject.quote(id)}, ${JSONObject.quote(resp)})", null) } }.start(); return }
             if (op !in setOf("iniciar", "ferramenta", "fim")) return
             Thread {
                 val corpo = try { JSONObject(json) } catch (_: Exception) { JSONObject() }

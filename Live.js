@@ -124,6 +124,7 @@ var Live = (function () {
     };
     var c = _chamar('post', '/interactions', corpo);
     if (c.status !== 200 || !c.o || !c.o.id) return { ok: false, erro: 'Não consegui abrir a conversa (' + _erro(c) + ').' };
+    try { CacheService.getScriptCache().put('live_int_' + String(c.o.id).slice(-60), '1', 2400); } catch (eCi) {}   // só estas abrem canal por webrtc()
     var t = _chamar('post', '/interactions/' + c.o.id + '/auth_tokens', {});
     if (t.status !== 200 || !t.o || !t.o.auth_token) return { ok: false, erro: 'Não consegui o token da conversa (' + _erro(t) + ').' };
     var limiteSeg = Math.min(_num('LIVE_MAX_MIN_SESSAO', 30, 1, 120) * 60, maxDia - uso.seg);
@@ -201,7 +202,23 @@ var Live = (function () {
     return out;
   }
 
-  return { iniciar: iniciar, ferramenta: ferramenta, encerrar: encerrar, ferramentas: ferramentas, instrucoes: instrucoes,
+  /**
+   * Abre o canal WebRTC com a CHAVE PAGA, em nome do aparelho (18/12/2026). Com o token temporário o Google devolve 502 no
+   * POST :webrtc (medido: mesma oferta SDP dá 200 com a chave e 502 com o token; Token/Bearer/access_token dão 400/401).
+   * Só para interações que o próprio iniciar() criou nos últimos 40 min; a chave nunca sai do servidor.
+   */
+  function webrtc(interactionId, oferta) {
+    var id = String(interactionId || '');
+    if (!/^[A-Za-z0-9_-]{10,200}$/.test(id)) return { ok: false, erro: 'interação inválida' };
+    if (!CacheService.getScriptCache().get('live_int_' + id.slice(-60))) return { ok: false, erro: 'interação desconhecida ou expirada' };
+    var sdp = String(oferta || '');
+    if (!/^v=0/.test(sdp) || sdp.length > 60000) return { ok: false, erro: 'oferta inválida' };
+    var w = _chamar('post', '/interactions/' + id + ':webrtc', { offer_sdp: sdp });
+    try { Jarvis.registrarEvento({ tool: 'live:webrtc', ok: w.status === 200, ms: w.ms, resumo: 'HTTP ' + w.status }); } catch (e) {}
+    return { ok: w.status === 200, status: w.status, corpo: JSON.stringify(w.o) };
+  }
+
+  return { webrtc: webrtc, iniciar: iniciar, ferramenta: ferramenta, encerrar: encerrar, ferramentas: ferramentas, instrucoes: instrucoes,
     custoUSD: custoUSD, revogar: revogar, sondar: sondar, _jsonSchema: _jsonSchema };
 })();
 

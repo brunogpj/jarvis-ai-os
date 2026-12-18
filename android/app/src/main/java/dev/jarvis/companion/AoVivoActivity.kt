@@ -129,7 +129,7 @@ class AoVivoActivity : ComponentActivity() {
                     r = Api.post(applicationContext, JSONObject(corpo.toString()), leituraMs = 45000)
                     if (r != null) break
                 }
-                if (op == "iniciar") Config.evento(applicationContext, "ao vivo: " + if (r?.optBoolean("ok") == true) "sessão aberta (${r.optString("modelo")})" else "falhou: ${r?.optString("erro") ?: "sem resposta"}")
+                if (op == "iniciar") Config.evento(applicationContext, "ao vivo: " + if (r?.optBoolean("ok") == true) "sessão aberta (${r.optString("modelo")})" else "falhou: ${when { r == null -> "sem resposta"; !r.has("ok") -> "servidor sem a rota android_live"; else -> r.optString("erro") }}")
                 val resp = r?.toString() ?: JSONObject().put("ok", false).put("erro", "sem conexão com o Jarvis").toString()
                 runOnUiThread {
                     if (!isDestroyed) web.evaluateJavascript("window.__nativo(${JSONObject.quote(id)}, ${JSONObject.quote(resp)})", null)

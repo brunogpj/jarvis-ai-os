@@ -230,6 +230,8 @@
     try {
       LV.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
       var r = await nativo("iniciar", { modo: el.modo.value });
+      // Resposta sem "ok" = o servidor publicado ainda não conhece a rota android_live (versão antiga no /exec).
+      if (r && r.ok === undefined && !r.erro) throw new Error("a versão publicada do Jarvis ainda não tem o Ao vivo");
       if (!r || !r.ok) throw new Error((r && r.erro) || "o Jarvis não respondeu");
       LV.r = r; LV.modelo = r.modelo; LV.duplex = !!r.duplex; LV.limiteSeg = r.limiteSeg || 1800; LV.ociosoSeg = r.ociosoSeg || 600;
       LV.sdk = LV.sdk || await import(r.sdk);

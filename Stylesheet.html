@@ -1312,4 +1312,50 @@
     @keyframes orbe-onda { 0% { transform: scale(.62); opacity: .9; } 100% { transform: scale(1.12); opacity: 0; } }
     @keyframes orbe-respira { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
     @media (prefers-reduced-motion: reduce) { .welcome__orbe-anel, .welcome__orbe-nucleo { animation: none; } }
+
+    /* ── 18/12/2026: Ao vivo — o orbe reage ao volume (--nivel 0..1) e muda de cor pelo estado ── */
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff5c6c; margin-left: auto; box-shadow: 0 0 0 0 rgba(255,92,108,.6); animation: live-pulso 1.6s infinite; }
+    @keyframes live-pulso { 70% { box-shadow: 0 0 0 8px rgba(255,92,108,0); } 100% { box-shadow: 0 0 0 0 rgba(255,92,108,0); } }
+    .live-modo select { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--glass-border); background: var(--glass-bg); color: inherit; font-size: 13px; }
+    .live-palco { --nivel: 0; --cor: var(--accent); display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 12px 12px; min-height: 60vh; }
+    .live-palco[data-estado="conectando"] { --cor: #a78bfa; }
+    .live-palco[data-estado="ouvindo"]    { --cor: var(--accent); }
+    .live-palco[data-estado="falando"]    { --cor: #3ddc97; }
+    .live-palco[data-estado="pensando"]   { --cor: #a78bfa; }
+    .live-palco[data-estado="erro"]       { --cor: #ffb454; }
+    .live-orbe { position: relative; width: 190px; height: 190px; display: grid; place-items: center; margin: 6px 0 4px; }
+    .live-orbe__nucleo { width: 104px; height: 104px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 32%, #fff 0 7%, color-mix(in srgb, var(--cor) 60%, #fff) 24%, var(--cor) 60%, color-mix(in srgb, var(--cor) 45%, #000) 100%);
+      box-shadow: 0 0 calc(30px + 50px * var(--nivel)) color-mix(in srgb, var(--cor) 55%, transparent);
+      transform: scale(calc(1 + .22 * var(--nivel))); transition: transform .08s linear, box-shadow .08s linear, background .4s; }
+    .live-orbe__onda { position: absolute; inset: 0; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--cor) 60%, transparent); opacity: 0; }
+    .live-palco:not([data-estado="parado"]) .live-orbe__onda { animation: orbe-onda 2.4s var(--ease) infinite; }
+    .live-palco:not([data-estado="parado"]) .live-orbe__onda--2 { animation-delay: 1.2s; }
+    .live-palco[data-estado="parado"] .live-orbe__nucleo { animation: orbe-respira 3.2s ease-in-out infinite; opacity: .85; }
+    .live-palco[data-estado="pensando"] .live-orbe__nucleo { animation: live-gira 1.2s linear infinite; }
+    @keyframes live-gira { 0%,100% { filter: hue-rotate(0deg); } 50% { filter: hue-rotate(40deg); } }
+    .live-status { font-size: 17px; font-weight: 600; color: var(--text); text-align: center; min-height: 1.4em; }
+    .live-meta { font-size: 12.5px; color: var(--text-mute); min-height: 1.2em; font-variant-numeric: tabular-nums; }
+    .live-legendas { width: min(680px, 100%); display: flex; flex-direction: column; gap: 8px; max-height: 32vh; overflow-y: auto; scroll-behavior: smooth; }
+    .live-leg { padding: 9px 13px; border-radius: 14px; font-size: 14.5px; line-height: 1.45; max-width: 88%; }
+    .live-leg--voce { align-self: flex-end; background: var(--bubble-user, rgba(120,130,200,.18)); }
+    .live-leg--jarvis { align-self: flex-start; background: var(--glass-bg); border: 1px solid var(--glass-border); }
+    .live-leg.is-parcial { opacity: .65; }
+    .live-leg--sistema { align-self: center; font-size: 12.5px; color: var(--text-mute); background: none; padding: 2px; }
+    .live-cam { width: 220px; max-width: 60vw; border-radius: 14px; border: 1px solid var(--glass-border); }
+    .live-controles { display: flex; gap: 16px; align-items: center; margin-top: 6px; }
+    .live-btn { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--glass-border);
+      background: var(--glass-bg); color: var(--text); cursor: pointer; box-shadow: var(--ctl-shadow, none); transition: transform .12s, background .2s; }
+    .live-btn:hover:not(:disabled) { transform: translateY(-1px); }
+    .live-btn:disabled { opacity: .4; cursor: default; }
+    .live-btn[aria-pressed="true"] { background: color-mix(in srgb, #ff5c6c 22%, var(--glass-bg)); color: #ff8a96; }
+    .live-btn--principal { width: auto; min-width: 150px; height: 56px; padding: 0 28px; border-radius: 28px; font-size: 16px; font-weight: 700;
+      background: var(--accent); color: #04232a; border: none; }
+    .live-btn--principal.is-encerrar { background: #ff5c6c; color: #fff; }
+    .live-texto input { width: min(420px, 80vw); padding: 10px 14px; border-radius: 22px; border: 1px solid var(--glass-border); background: var(--glass-bg); color: inherit; font-size: 14px; }
+    .live-aviso { font-size: 12px; color: var(--text-mute); text-align: center; max-width: 520px; margin-top: 4px; }
+    @media (prefers-reduced-motion: reduce) {
+      .live-orbe__onda, .live-palco .live-orbe__nucleo, .live-dot { animation: none !important; }
+      .live-orbe__nucleo { transition: none; }
+    }
   </style>

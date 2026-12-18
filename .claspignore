@@ -4,6 +4,7 @@
 
 !appsscript.json
 !Code.js
+!Live.js
 !Firestore.js
 !TypeSafe.js
 !Auth.js

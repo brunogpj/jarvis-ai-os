@@ -4013,7 +4013,17 @@ var Jarvis = (function () {
                        : '⚠️ Atingi o limite de passos sem concluir. Tente reformular o pedido.';
   }
 
-  return { ask: ask, ehSoLeitura: ehSoLeitura, _isOwner: _isOwner, _toolsPermitidas: _toolsPermitidas, ultimoGate: function () { return _ultimoGate; }, julgarInjecao: julgarInjecao, _hookAcaoSemFonte: _hookAcaoSemFonte, _hookInjecaoJev: _hookInjecaoJev, _vigiarConteudoExterno: _vigiarConteudoExterno, _agendaSemFonte: agendaSemFonte, registrarEvento: _registrarEvento, lerPrefs: _lerPrefs, prepararVozCelular: _falarNoCelular, controlarDispositivo: _controlarDispositivo, capturarConhecimento: _capturarConhecimento, buscarConhecimento: _buscarConhecimento, gerarPodcastWiki: _gerarPodcastWiki, ultimoTrace: function () { return (_ultimoTrace || []).slice(); } };
+  /* Ao vivo (18/12/2026): a conversa em tempo real reaproveita as ferramentas do agente, MAS só as de leitura
+   * (mesma lista fechada por prefixo do modo soLeitura) e só as nomeadas por Live.js. Ação nunca passa por aqui. */
+  function _liveDeclaracoes(nomes) {
+    return _toolDeclarations(true).filter(function (t) { return nomes.indexOf(t.name) !== -1 && ehSoLeitura(t.name); });
+  }
+  function _liveExecutar(nome, args, email) {
+    if (!ehSoLeitura(nome)) return { status: 'recusado', motivo: 'o Ao vivo só consulta' };
+    return _execTool(nome, args || {}, email, true, false);
+  }
+
+  return { ask: ask, ehSoLeitura: ehSoLeitura, liveDeclaracoes: _liveDeclaracoes, liveExecutar: _liveExecutar, _isOwner: _isOwner, _toolsPermitidas: _toolsPermitidas, ultimoGate: function () { return _ultimoGate; }, julgarInjecao: julgarInjecao, _hookAcaoSemFonte: _hookAcaoSemFonte, _hookInjecaoJev: _hookInjecaoJev, _vigiarConteudoExterno: _vigiarConteudoExterno, _agendaSemFonte: agendaSemFonte, registrarEvento: _registrarEvento, lerPrefs: _lerPrefs, prepararVozCelular: _falarNoCelular, controlarDispositivo: _controlarDispositivo, capturarConhecimento: _capturarConhecimento, buscarConhecimento: _buscarConhecimento, gerarPodcastWiki: _gerarPodcastWiki, ultimoTrace: function () { return (_ultimoTrace || []).slice(); } };
 })();
 
 /**

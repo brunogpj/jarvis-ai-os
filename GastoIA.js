@@ -100,7 +100,8 @@ var GastoIA = (function () {
     try {
       extras = extras || {};
       var d = _ler();
-      var usd = custoUSD(modelo, uso);
+      // usdDireto (18/12/2026): o Ao vivo é cobrado por MINUTO de áudio/vídeo, não por token; Live.js calcula e passa o valor.
+      var usd = (extras.usdDireto != null && isFinite(Number(extras.usdDireto))) ? Math.max(0, Number(extras.usdDireto)) : custoUSD(modelo, uso);
       var buscas = _tok(extras.buscas);
       if (buscas && /^gemini-[34]/.test(String(modelo))) {
         var antes = Math.max(0, d.buscas - BUSCAS_GRATIS_MES), depois = Math.max(0, d.buscas + buscas - BUSCAS_GRATIS_MES);

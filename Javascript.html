@@ -815,7 +815,7 @@
             (role === "user" ? userAvatar :
              '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14h.01M15 14h.01"/></svg>') +
           '</div>' +
-          '<div class="msg__body"><div class="msg__who">' + (role === "user" ? "Você" : "Assistente · Soft Web App Application") +
+          '<div class="msg__body"><div class="msg__who">' + (role === "user" ? "Você" : "Jarvis") +
             '<span class="msg__time">' + fmtHora(tsMs) + '</span></div>' +
           attHtml +
           '<div class="msg__text"></div></div>';
@@ -861,7 +861,7 @@
         wrap.className = "msg is-ai";
         wrap.innerHTML =
           '<div class="msg__avatar ai"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14h.01M15 14h.01"/></svg></div>' +
-          '<div class="msg__body"><div class="msg__who">Assistente · Soft Web App Application</div>' +
+          '<div class="msg__body"><div class="msg__who">Jarvis</div>' +
           '<div class="typing"><span></span><span></span><span></span></div></div>';
         messages.appendChild(wrap);
         scrollBottom();
@@ -1442,7 +1442,7 @@
 
       /* Título/subtítulo do topo por VIEW — antes era fixo em "Chat IA" em todas as telas. */
       var VIEW_HEADINGS = {
-        chat:        ["Chat IA", "Assistente · Soft Web App Application"],
+        chat:        ["Chat", "Seu assistente pessoal"],
         dashboard:   ["Dashboard", "Visão geral do seu dia"],
         dispositivo: ["Dispositivo", "Controle do seu Android"],
         whatsapp:    ["WhatsApp", "Conexões da sua instância"]
@@ -1479,7 +1479,8 @@
         var cards = document.getElementById("dashCards");
         if (!cards) return;
         if (!hasBackend || !authToken) { cards.innerHTML = '<div class="conv-empty">Backend indisponível.</div>'; return; }
-        cards.innerHTML = '<div class="conv-empty">Carregando seu dia…</div>';
+        cards.innerHTML = '<div class="sk-grid" role="status" aria-label="Carregando seu dia"><div class="sk sk--linha" style="grid-column:1/-1;width:40%"></div>' +
+          '<div class="sk sk--kpi"></div><div class="sk sk--kpi"></div><div class="sk sk--kpi"></div><div class="sk sk--cartao"></div><div class="sk sk--cartao"></div></div>';
         google.script.run
           .withSuccessHandler(renderDashboard)
           .withFailureHandler(function (err) { cards.innerHTML = '<div class="conv-empty">⚠️ ' + err.message + '</div>'; })
@@ -1497,7 +1498,7 @@
         var saud = document.getElementById("dashSaudacao");
         var sub = document.getElementById("dashSub");
         if (!cards) return;
-        if (!d || !d.ok) { cards.innerHTML = '<div class="conv-empty">⚠️ ' + ((d && d.erro) || "Falha ao carregar.") + "</div>"; return; }
+        if (!d || !d.ok) { (document.getElementById("dashResto") || cards).innerHTML = '<div class="conv-empty">⚠️ ' + ((d && d.erro) || "Falha ao carregar.") + "</div>"; return; }
         function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
         var h = new Date().getHours();
         var saudacao = (h >= 6 && h < 12 ? "Bom dia" : (h >= 12 && h < 18 ? "Boa tarde" : "Boa noite")) + ", " + esc(d.nome || "Bruno") + "! 👋";
@@ -1570,11 +1571,13 @@
         window.__sisEst = {};
         var htmlDia = ordem.filter(function (k) { return SISTEMA_CHAVES.indexOf(k) === -1; }).map(function (k) { return cardHtml[k] || ""; }).join("");
         var htmlSis = ordem.filter(function (k) { return SISTEMA_CHAVES.indexOf(k) !== -1; }).map(function (k) { return cardHtml[k] || ""; }).join("");
-        cards.innerHTML = '<div class="dash-zona dash-grid" id="dashHoje"></div>' +
-          '<div class="dash-zona dash-grid" id="dashDia">' + htmlDia + '</div>' +
+        var _jaHoje = !!document.getElementById("dashHoje"), _resto = document.getElementById("dashResto");
+        var _htmlResto = '<div class="dash-zona dash-grid" id="dashDia">' + htmlDia + '</div>' +
           '<details class="dash-sistema" id="dashSistema"><summary><span class="dash-sistema__titulo">Sistema</span><span class="fin-chip mute" id="dashSistemaSelo">verificando…</span>' +
           '<span class="dash-sistema__dica">Custos de IA, saúde, monitores e telemetria</span></summary>' +
           '<div class="dash-grid" id="dashSistemaGrid">' + htmlSis + '</div></details>';
+        if (_jaHoje && _resto) _resto.innerHTML = _htmlResto;
+        else cards.innerHTML = '<div class="dash-zona dash-grid" id="dashHoje"></div><div id="dashResto">' + _htmlResto + '</div>';
         wireSistema();
         wireAvCard(cards);
         cards.querySelectorAll(".act-card").forEach(function (c) { wireActCard(c, c.getAttribute("data-cardkey")); });
@@ -1591,7 +1594,7 @@
         wireAtividadeCard(cards);
         wireRevisaoCard(cards);
         wireProvedoresCard(cards);
-        montarCardsFinNotif(cards);   // Finanças e Notificações: carregam sozinhos, no topo
+        if (!document.getElementById("dashFinCard")) montarCardsFinNotif(cards);   // já montados pelo loadDashboard; aqui só se o painel veio de outro caminho
         montarCardsCustosSaude(cards); // Custos de IA e Saúde do sistema: logo abaixo, cada um com a sua chamada
 
         /* subtítulo (agregado) abaixo do título de um card identificado pelo seu data-ask */
@@ -2867,37 +2870,41 @@
             }
             var t = r.telemetria;
             if (t) {
-              // HONESTIDADE: quando a macro não substitui o magic-text, o backend devolve "" — mostrar
-              // "indisponível" em vez de um default enganoso ("Não conectado"/"Não"/"Normal").
-              var ND = '<span style="opacity:.55">— indisponível <i style="font-size:11px">(macro não enviou)</i></span>';
-              var batV = String(t.bateria_nivel || t.bateria || '').trim();
-              var bat = batV ? (batV.replace(/%\s*$/, '') + '%') : ND;
-              // [power] do MacroDroid responde em PT: "Ligar"=conectado / "Desligar"=desconectado.
+              // 18/12/2026: painel visual. A telemetria vem do app Android (origem "app", a cada 15 min) ou da macro antiga.
+              // O app manda volume_toque (a macro mandava modo_som): ler só modo_som deixava o campo sempre "indisponível".
+              var ND = '<span class="dv-nd">não informado</span>';
+              var batV = String(t.bateria_nivel || t.bateria || '').trim().replace(/%\s*$/, '');
+              var batN = /^\d+$/.test(batV) ? Math.max(0, Math.min(100, Number(batV))) : null;
               var chargV = String(t.carregando || '').trim().toLowerCase();
-              var charg = !chargV ? ND
-                : (/deslig|discharg|false|n[aã]o/.test(chargV) ? "Não"
-                : (/lig|charging|carregando|true|\bac\b|usb|plugged|full|sim/.test(chargV) ? "Sim" : chargV));
-              var wifi = String(t.wifi_nome || t.wifi || '').trim() || ND;
-              // modo_som numérico = volume do toque ([vol_ring]); texto = modo (normal/vibrar/silencioso).
-              var soundV = String(t.modo_som || '').trim();
-              var sound = !soundV ? ND : (/^\d+$/.test(soundV) ? ("Volume do toque: " + soundV + "%") : soundV);
-              // A telemetria só chega JUNTO com um comando de voz (não há ping periódico) → pode estar velha.
-              var idade = ND;
+              var carregando = !chargV ? null : (/deslig|discharg|false|n[aã]o/.test(chargV) ? false : (/lig|charging|carregando|true|\bac\b|usb|plugged|full|sim/.test(chargV) ? true : null));
+              var wifi = String(t.wifi_nome || t.wifi || '').trim();
+              var volV = String(t.volume_toque != null ? t.volume_toque : (t.modo_som || '')).trim();
+              var vol = !volV ? ND : (/^\d+$/.test(volV) ? (escapeHtml(volV) + '%') : escapeHtml(volV));
+              var idade = ND, velho = false;
               if (t.recebidoEm) {
                 var difMin = Math.round((Date.now() - new Date(t.recebidoEm).getTime()) / 60000);
-                var quando = new Date(t.recebidoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-                var rel = difMin < 1 ? "agora" : (difMin < 60 ? ("há " + difMin + " min") : ("há " + Math.round(difMin / 60) + " h"));
-                idade = quando + ' <span style="opacity:.7">(' + rel + ')</span>' +
-                  (difMin > 15 ? ' <span style="color:#e0a000;font-weight:600">⚠️ desatualizado</span>' : '');
+                velho = difMin > 35;
+                idade = difMin < 1 ? 'agora' : (difMin < 60 ? ('há ' + difMin + ' min') : (difMin < 1440 ? ('há ' + Math.round(difMin / 60) + ' h') : new Date(t.recebidoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })));
               }
+              var corBat = batN === null ? 'var(--text-mute)' : (batN <= 15 ? '#ff6b6b' : (batN <= 30 ? '#e0a000' : 'var(--accent)'));
+              var arco = batN === null ? 0 : Math.round(batN * 2.639);   // 2πr com r=42 ≈ 263,9
+              var origem = /app/i.test(String(t.origem || '')) ? 'app Jarvis' : 'macro';
               dispTelemetryList.innerHTML =
-                "<li><b>🔋 Nível da Bateria:</b> " + bat + "</li>" +
-                "<li><b>🔌 Carregando:</b> " + charg + "</li>" +
-                "<li><b>🔊 Modo de Som:</b> " + sound + "</li>" +
-                "<li><b>📶 Wi-Fi:</b> " + wifi + "</li>" +
-                "<li><b>🕒 Última atualização:</b> " + idade + "</li>";
+                '<li class="dv-painel">' +
+                  '<div class="dv-bat" aria-label="Bateria ' + (batN === null ? 'não informada' : batN + ' por cento') + '">' +
+                    '<svg viewBox="0 0 100 100" width="112" height="112" aria-hidden="true"><circle cx="50" cy="50" r="42" class="dv-bat__trilho"/>' +
+                    '<circle cx="50" cy="50" r="42" class="dv-bat__arco" style="stroke:' + corBat + ';stroke-dasharray:' + arco + ' 264"/></svg>' +
+                    '<div class="dv-bat__num"><strong>' + (batN === null ? '—' : batN + '%') + '</strong><span>' + (carregando === true ? '⚡ carregando' : (carregando === false ? 'na bateria' : '')) + '</span></div>' +
+                  '</div>' +
+                  '<dl class="dv-dados">' +
+                    '<div><dt>Wi-Fi</dt><dd data-sensivel>' + (wifi ? escapeHtml(wifi) : '<span class="dv-nd">fora do Wi-Fi</span>') + '</dd></div>' +
+                    '<div><dt>Volume do toque</dt><dd>' + vol + '</dd></div>' +
+                    '<div><dt>Atualizado</dt><dd>' + idade + (velho ? ' <span class="dv-velho">desatualizado</span>' : '') + '</dd></div>' +
+                    '<div><dt>Fonte</dt><dd>' + origem + '</dd></div>' +
+                  '</dl>' +
+                '</li>';
             } else {
-              dispTelemetryList.innerHTML = "<li>Nenhum dado de telemetria recebido ainda. Envie um comando de voz para inicializar.</li>";
+              dispTelemetryList.innerHTML = "<li>Nenhuma leitura do celular ainda. O app Jarvis manda a primeira em até 15 minutos.</li>";
             }
 
             if (r.logs && r.logs.length > 0) {
@@ -2933,13 +2940,13 @@
             .withSuccessHandler(function () {
               setTimeout(function () {
                 dispRefreshBtn.disabled = false;
-                dispRefreshBtn.textContent = "Atualizar Status";
+                dispRefreshBtn.textContent = "Atualizar";
                 loadDispositivo();
               }, 3500); // dá tempo do MacroDroid responder com o POST de telemetria
             })
             .withFailureHandler(function () {
               dispRefreshBtn.disabled = false;
-              dispRefreshBtn.textContent = "Atualizar Status";
+              dispRefreshBtn.textContent = "Atualizar";
               loadDispositivo();
             })
             .pingTelemetria();
@@ -2969,7 +2976,7 @@
           google.script.run
             .withSuccessHandler(function (r) {
               simEnviarBtn.disabled = false;
-              simEnviarBtn.textContent = "Disparar Webhook no Celular";
+              simEnviarBtn.textContent = "Enviar ao celular";
               if (r && r.ok) {
                 toast("Comando enviado com sucesso!");
                 loadDispositivo();
@@ -2979,7 +2986,7 @@
             })
             .withFailureHandler(function (err) {
               simEnviarBtn.disabled = false;
-              simEnviarBtn.textContent = "Disparar Webhook no Celular";
+              simEnviarBtn.textContent = "Enviar ao celular";
               alert("Erro: " + err.message);
             })
             .dispararComandoDispositivo(authToken, acao, args);

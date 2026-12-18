@@ -1,5 +1,5 @@
 /**
- * Aplicativo Web Soft App · Chat IA — Web App (Google Apps Script / HtmlService)
+ * Jarvis · Chat IA — Web App (Google Apps Script / HtmlService)
  * ------------------------------------------------------------------------------
  * Etapa 1: camada de UI (sidebar recolhível + chat IA) em neumorphism +
  * glassmorphism. Estrutura modular com include():
@@ -161,7 +161,7 @@ function doGet(e) {
   }
   return HtmlService.createTemplateFromFile('Index')
     .evaluate()
-    .setTitle('Aplicativo Web Soft App')
+    .setTitle('Jarvis · Assistente pessoal')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1.0')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -2287,7 +2287,11 @@ function dashboardResumo(token) {
   var nome = '';
   try { nome = (s.nome || s.email || '').split(/[ @]/)[0]; nome = nome.charAt(0).toUpperCase() + nome.slice(1); } catch (e) {}
   var out = { ok: true, nome: nome };
+  // 18/12/2026: o Dashboard levou ~40 s para abrir. Tempo por seção em out.tempos (ms) para achar o gargalo.
+  var _t0 = Date.now(), _sec = null; out.tempos = {};
+  function _marca(nomeSec) { var agoraT = Date.now(); if (_sec) out.tempos[_sec] = agoraT - _t0; _t0 = agoraT; _sec = nomeSec; }
 
+  _marca('E-mails não lidos');
   // 📧 E-mails não lidos
   try {
     out.emailsNaoLidos = GmailApp.getInboxUnreadCount();
@@ -2297,6 +2301,7 @@ function dashboardResumo(token) {
     });
   } catch (e) { out.emails = []; }
 
+  _marca('Próximos eventos (7 dias) e detecção de ');
   // 📅 Próximos eventos (7 dias) e detecção de conflitos
   var conflitoAgenda = false;
   try {
@@ -2318,51 +2323,65 @@ function dashboardResumo(token) {
   } catch (e) { out.eventos = []; }
   out.conflitoAgenda = conflitoAgenda;
 
+  _marca('Tarefas pendentes (com id, p/ ações no c');
   // ✅ Tarefas pendentes (com id, p/ ações no card)
   try {
     out.tarefas = (typeof Tarefas !== 'undefined' ? Tarefas.listar({}) : []).slice(0, 12).map(function (t) { return { id: t.id, titulo: t.titulo }; });
   } catch (e) { out.tarefas = []; }
 
+  _marca('Autorizações pendentes');
   // 🔐 Autorizações pendentes
   try { out.autorizacoes = (typeof Autorizacoes !== 'undefined' ? Autorizacoes.listar() : []); } catch (e) { out.autorizacoes = []; }
 
+  _marca('Pendências do MODO SECRETÁRIA (rascunhos');
   // 🛡️ Pendências do MODO SECRETÁRIA (rascunhos aguardando aprovação do dono)
   try { out.pendencias = (typeof Secretaria !== 'undefined' ? Secretaria.listar() : []); } catch (e) { out.pendencias = []; }
   try { out.modoSecretaria = (PropertiesService.getScriptProperties().getProperty('WHATSAPP_BOT_MODE') || 'auto').toLowerCase() === 'secretaria'; } catch (e) { out.modoSecretaria = false; }
 
+  _marca('Mensagens agendadas');
   // ⏰ Mensagens agendadas
   try { out.agendadas = (typeof WhatsApp !== 'undefined' ? WhatsApp.listarAgendadas() : []); } catch (e) { out.agendadas = []; }
   out.whatsappAtivo = _whatsappAtivo();
 
+  _marca('Monitores web');
   // 🌐 Monitores web
   try { out.monitores = (typeof Web !== 'undefined' ? Web.listar() : []); } catch (e) { out.monitores = []; }
 
+  _marca('Atividade (P-C) — últimas execuções de f');
   // 📊 Atividade (P-C) — últimas execuções de ferramentas (telemetria agente_eventos)
   try { out.atividade = _atividadeRecente(40); } catch (e) { out.atividade = { total: 0, ok: 0, erros: 0, itens: [] }; }
 
+  _marca('Revisão (P-L) — aprendizado ativo: respo');
   // 🩹 Revisão (P-L) — aprendizado ativo: respostas marcadas com 👎 p/ revisão
   try { out.revisao = _revisaoFeedback(5); } catch (e) { out.revisao = { positivos: 0, negativos: 0, itens: [] }; }
 
+  _marca('Provedores (Q5) — uso por tier/provedor ');
   // 🛰️ Provedores (Q5) — uso por tier/provedor a partir da telemetria (cota: billing × free × reserva)
   try { out.provedores = _provedoresResumo(120); } catch (e) { out.provedores = { itens: [], reserva: 0 }; }
 
+  _marca('Loop / governança (L3) — tetos + eventos');
   // 🔁 Loop / governança (L3) — tetos + eventos de loop (repetições evitadas / cortes de orçamento)
   try { out.loop = _loopResumo(200); } catch (e) { out.loop = { itens: [] }; }
 
+  _marca('RAG / conhecimento (CREALO-8) — uso e co');
   // 🧠 RAG / conhecimento (CREALO-8) — uso e confiabilidade das ferramentas de recuperação
   try { out.rag = _ragResumo(300); } catch (e) { out.rag = { chamadas: 0, ok: 0, falhas: 0, itens: [] }; }
 
+  _marca('Alertas de voz agendados (o Jarvis fala ');
   // 🔔 Alertas de voz agendados (o Jarvis fala no Android) — p/ o card de gerenciamento no Dashboard.
   try { out.alertasVoz = (typeof AlertasVoz !== 'undefined' ? AlertasVoz.listar() : []); } catch (e) { out.alertasVoz = []; }
 
+  _marca('Turno de trabalho vigente (manha|tarde|n');
   // 🕗 Turno de trabalho vigente (manha|tarde|null) — contexto no cabeçalho + resumo do dia.
   try { out.turno = (typeof AlertasVoz !== 'undefined' && AlertasVoz.turnoAtual) ? AlertasVoz.turnoAtual() : null; } catch (e) { out.turno = null; }
 
+  _marca('Saúde do motor (P7.1b) — o Dashboard é o');
   // 🩺 Saúde do motor (P7.1b) — o Dashboard é o observador FORA dos gatilhos: ao abrir o app,
   // verifica + re-arma gatilhos mortos + avisa (deduped); e expõe o status p/ exibir na UI.
   try { out.saude = (typeof Heartbeat !== 'undefined' ? Heartbeat.verificarEAlertar().status : { ok: true, itens: [] }); }
   catch (e) { try { out.saude = Heartbeat.status(); } catch (e2) { out.saude = { ok: true, itens: [] }; } }
 
+  _marca('Objetivos em andamento (progresso)');
   // 🎯 Objetivos em andamento (progresso)
   try {
     out.objetivosAtivos = (typeof Objetivos !== 'undefined' ? Objetivos.listar() : []).filter(function (o) {
@@ -2370,6 +2389,7 @@ function dashboardResumo(token) {
     });
   } catch (e) { out.objetivosAtivos = []; }
 
+  _marca('Imagens recentes geradas');
   // 🖼️ Imagens recentes geradas
   try {
     var pasta = DriveUploads._subpasta('assets');
@@ -2390,10 +2410,12 @@ function dashboardResumo(token) {
     out.imagensRecentes = imagens;
   } catch (e) { out.imagensRecentes = []; }
 
+  _marca('ORDENAÇÃO INTELIGENTE dos cards: os que ');
   // 🔀 ORDENAÇÃO INTELIGENTE dos cards: os que exigem atenção/têm conteúdo flutuam ao topo;
   // os ociosos afundam. O frontend renderiza na ordem de out.ordemCards (fallback: ordem natural).
   try { out.ordemCards = _ordemCardsDashboard(out); } catch (e) { out.ordemCards = null; }
 
+  _marca(null);
   return out;
 }
 
@@ -2760,7 +2782,7 @@ function _loopResumo(n) {
   var maxSteps = Number(p.getProperty('LOOP_MAX_STEPS')) || 12;
   var maxTools = Number(p.getProperty('LOOP_MAX_TOOLS')) || 16;
   var budgetDay = Number(p.getProperty('LOOP_BUDGET_DAY')) || 200;
-  var docs = Firestore.listDocs('agente_eventos', n || 200);
+  var docs = _eventosRecentes(n || 200);
   var exec = 0, repet = 0, orc = 0;
   docs.forEach(function (d) {
     var t = String((d.dados || {}).tool || '');
@@ -2788,7 +2810,7 @@ function _loopResumo(n) {
 function _provedoresResumo(n) {
   var p = PropertiesService.getScriptProperties();
   var ordem = p.getProperty('GEMINI_ORDER') || 'billing_first';
-  var docs = Firestore.listDocs('agente_eventos', n || 120);
+  var docs = _eventosRecentes(n || 120);
   var por = {}; var reserva = 0;
   docs.forEach(function (d) {
     var x = d.dados || {};
@@ -2912,9 +2934,24 @@ function _revisaoFeedback(n) {
  * Lê a telemetria recente (coleção agente_eventos). Doc id = timestamp-reverso, então listDocs
  * já retorna do mais recente p/ o mais antigo. Retorna agregados + os últimos itens formatados.
  */
+/* 18/12/2026: o Dashboard levou ~40 s para abrir. Quatro seções (atividade, provedores, loop, RAG) liam o
+ * agente_eventos cada uma por conta própria (40 + 120 + 200 + 300 documentos). O listDocs devolve na ordem
+ * dos ids (os mais novos primeiro), então uma leitura de 300 cortada dá o mesmo resultado. Cache só desta
+ * execução (variável global do GAS morre com ela). */
+var _EV_RECENTES = null;
+function _eventosRecentes(n) {
+  n = Number(n) || 40;
+  if (!_EV_RECENTES || (_EV_RECENTES.length < n && !_EV_RECENTES.completo)) {
+    var pedir = Math.max(n, 300);
+    var docs = Firestore.listDocs('agente_eventos', pedir) || [];
+    _EV_RECENTES = docs; _EV_RECENTES.completo = docs.length < pedir;
+  }
+  return _EV_RECENTES.slice(0, n);
+}
+
 function _atividadeRecente(n) {
   var TZ = 'America/Sao_Paulo';
-  var docs = Firestore.listDocs('agente_eventos', n || 40);
+  var docs = _eventosRecentes(n || 40);
   var total = docs.length, ok = 0, erros = 0, somaMs = 0;
   docs.forEach(function (d) { var x = d.dados || {}; if (x.ok) ok++; else erros++; somaMs += Number(x.ms) || 0; });
   var itens = docs.slice(0, 8).map(function (d) {
@@ -2936,7 +2973,7 @@ function _atividadeRecente(n) {
  */
 function _ragResumo(n) {
   var RAG_TOOLS = { buscarConhecimento: 1, buscarSemantico: 1, buscarNoWiki: 1, lerWiki: 1, lembrarDeConversas: 1 };
-  var docs = Firestore.listDocs('agente_eventos', n || 300);
+  var docs = _eventosRecentes(n || 300);
   var chamadas = 0, ok = 0, somaMs = 0, porTool = {};
   docs.forEach(function (d) {
     var x = d.dados || {};
@@ -10266,7 +10303,11 @@ function dashboardNotificacoes(token) {
   var TZ = 'America/Sao_Paulo', agora = Date.now();
   var notifs = [], fin = [];
   try { notifs = Firestore.listDocs(_NOTIF_COL, 60) || []; } catch (e) { return { ok: false, erro: 'Não consegui ler as notificações: ' + e.message }; }
-  try { fin = Firestore.listDocs(_FIN_COL, 120) || []; } catch (e2) { fin = []; }
+  // 18/12/2026: lia 120 documentos na ordem do ID, que não é a da data (os ids são chaves do lançamento). Com 184 na
+  // coleção, compras do Swile REGISTRADAS em 16 e 17/12 ficaram de fora e o painel as pintou de vermelho ("sem registro").
+  // Lê tudo (como o _finLer) e prefere o documento mais novo quando o mesmo texto se repete.
+  try { fin = Firestore.listDocs(_FIN_COL, 1000) || []; } catch (e2) { fin = []; }
+  fin.sort(function (a, b) { return Number((b.dados || b).em || 0) - Number((a.dados || a).em || 0); });
   var finMap = {};
   fin.forEach(function (x) { var d = x.dados || x; var k = (d.app || '') + '|' + (d.titulo || '') + '|' + (d.texto || ''); if (!finMap[k]) finMap[k] = d; });
   var hoje = Utilities.formatDate(new Date(agora), TZ, 'yyyy-MM-dd');

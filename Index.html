@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <base target="_top" />
-  <title>Soft_App_Web_Application · Chat IA</title>
+  <title>Jarvis · Assistente pessoal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
@@ -24,13 +24,13 @@
     <div class="auth__card glass">
       <div class="auth__brand">
         <div class="brand__logo">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <circle cx="5" cy="5" r="1.6"/><circle cx="12" cy="5" r="1.6"/><circle cx="19" cy="5" r="1.6"/>
-            <circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>
-            <circle cx="5" cy="19" r="1.6"/><circle cx="12" cy="19" r="1.6"/><circle cx="19" cy="19" r="1.6"/>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6" opacity=".45"/>
+            <circle cx="12" cy="12" r="5.2" fill="currentColor"/>
+            <circle cx="10.2" cy="10.2" r="1.6" fill="#fff" opacity=".55"/>
           </svg>
         </div>
-        <div class="txt"><strong>Soft Web App Application</strong><span>Tecnologh</span></div>
+        <div class="txt"><strong>Jarvis</strong><span>AI Personal OS</span></div>
       </div>
 
       <div class="auth__tabs">
@@ -106,16 +106,16 @@
     <aside class="sidebar glass" id="sidebar" aria-label="Navegação principal">
       <div class="brand">
         <div class="brand__logo" id="brandLogo" title="Expandir / recolher">
-          <!-- logo Softtech (grade de pontos) -->
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <circle cx="5" cy="5" r="1.6"/><circle cx="12" cy="5" r="1.6"/><circle cx="19" cy="5" r="1.6"/>
-            <circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>
-            <circle cx="5" cy="19" r="1.6"/><circle cx="12" cy="19" r="1.6"/><circle cx="19" cy="19" r="1.6"/>
+          <!-- logo do Jarvis: o orbe (o mesmo do app Android) -->
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6" opacity=".45"/>
+            <circle cx="12" cy="12" r="5.2" fill="currentColor"/>
+            <circle cx="10.2" cy="10.2" r="1.6" fill="#fff" opacity=".55"/>
           </svg>
         </div>
         <div class="brand__text">
-          <strong>Soft Web App Application</strong>
-          <span>Tecnologh</span>
+          <strong>Jarvis</strong>
+          <span>AI Personal OS</span>
         </div>
         <button class="brand__collapse" id="collapseBtn" aria-label="Recolher menu" title="Recolher menu">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
@@ -181,8 +181,8 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
         <div class="topbar__heading">
-          <h1 id="viewTitle">Chat IA</h1>
-          <p id="viewSubtitle">Assistente · Soft Web App Application</p>
+          <h1 id="viewTitle">Chat</h1>
+          <p id="viewSubtitle">Seu assistente pessoal</p>
         </div>
         <span class="topbar__status" id="chatStatus"><span class="status-dot"></span> Online</span>
 
@@ -224,9 +224,7 @@
         </div>
         <div class="chat__messages" id="messages">
           <div class="welcome" id="welcome">
-            <div class="welcome__badge">
-              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h2a4 4 0 0 1 4 4v1h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1v-1a4 4 0 0 1 4-4h2V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2Z"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>
-            </div>
+            <div class="welcome__orbe" aria-hidden="true"><span class="welcome__orbe-anel"></span><span class="welcome__orbe-nucleo"></span></div>
             <h2>Como posso ajudar hoje?</h2>
             <p>Sou o Jarvis, seu assistente pessoal. Cuido de e-mail, agenda e Drive, controlo seu celular Android por voz e consulto seu segundo cérebro.</p>
             <div class="suggestions">
@@ -292,11 +290,11 @@
       <section class="wpp-view glass" id="dispositivoView" hidden>
         <div class="wpp-head">
           <div>
-            <h2>Controle de Dispositivo (Celular)</h2>
-            <p>Monitore a telemetria, veja logs de intents e envie comandos de teste ao vivo</p>
+            <h2>Seu celular</h2>
+            <p>Bateria, rede e o que o Jarvis fez no aparelho</p>
           </div>
           <div class="wpp-actions">
-            <button type="button" class="btn-ghost" id="dispRefresh">Atualizar Status</button>
+            <button type="button" class="btn-ghost" id="dispRefresh">Atualizar</button>
           </div>
         </div>
 
@@ -305,7 +303,7 @@
           <div class="dash-card dash-card--info">
             <div class="dash-card__head">
               <span class="dash-card__icon">📱</span>
-              <h3>Status do Celular</h3>
+              <h3>Agora</h3>
             </div>
             <ul class="dash-list" id="dispTelemetryList">
               <li>Carregando status...</li>
@@ -316,7 +314,7 @@
           <div class="dash-card dash-card--info">
             <div class="dash-card__head">
               <span class="dash-card__icon">⚡</span>
-              <h3>Simulador de Teste Rápido</h3>
+              <h3>Testar um comando</h3>
             </div>
             <div style="padding: 14px; display: flex; flex-direction: column; gap: 10px;">
               <div style="display: flex; gap: 8px;">
@@ -349,7 +347,7 @@
               <!-- Input Geral (visível por padrão para a ação Abrir URL) -->
               <input type="text" id="simTexto" placeholder="URL / deep-link (ex: youversion://bible?reference=MAT.6.7&version=212)" style="padding: 8px; border-radius: 6px; border: 1px solid var(--glass-border); background: var(--glass-bg); color: inherit; font-size:12.5px;">
 
-              <button type="button" id="simEnviarBtn" class="auth__submit" style="margin-top: 5px;">Disparar Webhook no Celular</button>
+              <button type="button" id="simEnviarBtn" class="auth__submit" style="margin-top: 5px;">Enviar ao celular</button>
             </div>
           </div>
         </div>

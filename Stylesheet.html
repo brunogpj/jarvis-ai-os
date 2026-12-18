@@ -7,7 +7,7 @@
        (--ctl-shadow / --ctl-inset). O ciano da marca e os dois temas não mudam.
        ============================================================ */
     :root {
-      /* Acento (teal/cyan da marca Softtech) */
+      /* Acento (ciano do Jarvis) */
       --accent:        #0fb5be;
       --accent-2:      #22d3d3;
       --accent-soft:   rgba(15, 181, 190, 0.14);
@@ -978,6 +978,7 @@
     /* fase 4: #dashCards guarda as zonas (Hoje, Seu dia, Sistema), cada uma com a sua grade */
     #dashCards.dash-grid { display: flex; flex-direction: column; gap: 22px; }
     .dash-zona:empty { display: none; }
+    #dashResto { display: flex; flex-direction: column; gap: 22px; }   /* 18/12: o resto do painel entra depois de Finanças/Notificações */
     .dash-sistema { border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg); }
     .dash-sistema > summary { display: flex; align-items: center; gap: 12px; padding: 12px 16px; cursor: pointer; list-style: none; border-radius: var(--radius-md); }
     .dash-sistema > summary::-webkit-details-marker { display: none; }
@@ -1273,4 +1274,40 @@
         --glass-border: rgba(255, 255, 255, 0.18);
       }
     }
+
+    /* ── 18/12/2026: aba Dispositivo com painel visual (anel da bateria + dados) ── */
+    .dash-list .dv-painel::before { content: none; }
+    .dv-bat__num span { white-space: nowrap; }
+    .dash-list .dv-painel { display: flex; align-items: center; gap: 22px; padding: 14px 16px; list-style: none; flex-wrap: wrap; }
+    .dv-bat { position: relative; width: 112px; height: 112px; flex: none; }
+    .dv-bat svg { transform: rotate(-90deg); }
+    .dv-bat__trilho { fill: none; stroke: var(--accent-soft); stroke-width: 9; }
+    .dv-bat__arco { fill: none; stroke-width: 9; stroke-linecap: round; transition: stroke-dasharray .8s var(--ease); }
+    .dv-bat__num { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    .dv-bat__num strong { font-size: 22px; letter-spacing: -.02em; color: var(--text); }
+    .dv-bat__num span { font-size: 11px; color: var(--text-mute); }
+    .dv-dados { flex: 1; min-width: 180px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; margin: 0; }
+    .dv-dados dt { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-mute); }
+    .dv-dados dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; color: var(--text); word-break: break-word; }
+    .dv-nd { font-weight: 400; color: var(--text-mute); }
+    .dv-velho { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 99px; font-size: 10.5px; font-weight: 600; color: #b37a00; background: rgba(224, 160, 0, .14); }
+
+    /* ── 18/12/2026: Dashboard carrega com esqueleto (antes: "Carregando seu dia…" por até 40 s) ── */
+    .sk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; padding: 4px 0; }
+    .sk { border-radius: var(--radius-md); background: linear-gradient(100deg, var(--accent-soft) 20%, rgba(255,255,255,.06) 40%, var(--accent-soft) 60%); background-size: 300% 100%; animation: sk-brilho 1.4s linear infinite; }
+    .sk--linha { height: 14px; margin: 8px 0; }
+    .sk--kpi { height: 74px; }
+    .sk--cartao { height: 150px; grid-column: 1 / -1; }
+    @keyframes sk-brilho { from { background-position: 100% 0; } to { background-position: -200% 0; } }
+    @media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+
+    /* ── 18/12/2026: o chat vazio mostra o orbe do Jarvis (o mesmo do app Android) no lugar do robô genérico ── */
+    .welcome__orbe { position: relative; width: 84px; height: 84px; margin: 0 auto 18px; display: grid; place-items: center; }
+    .welcome__orbe-anel { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent-ring); animation: orbe-onda 2.8s var(--ease) infinite; }
+    .welcome__orbe-nucleo { width: 46px; height: 46px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 32%, #fff 0 8%, var(--accent-2) 26%, var(--accent) 62%, #0a6f76 100%);
+      box-shadow: 0 0 28px var(--accent-ring), 0 0 60px var(--accent-soft); animation: orbe-respira 2.8s ease-in-out infinite; }
+    @keyframes orbe-onda { 0% { transform: scale(.62); opacity: .9; } 100% { transform: scale(1.12); opacity: 0; } }
+    @keyframes orbe-respira { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+    @media (prefers-reduced-motion: reduce) { .welcome__orbe-anel, .welcome__orbe-nucleo { animation: none; } }
   </style>

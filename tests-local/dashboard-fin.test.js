@@ -108,3 +108,17 @@ test('Interface: os dois cartões carregam sozinhos, escapam o texto e o CSS cob
   assert.doesNotMatch(bloco, /innerHTML\s*[+]?=[^;]*\bi\.(texto|titulo|app)\b(?![^;]*escapeHtml)/, 'nenhum texto de notificação entra no HTML sem escapeHtml');
   ['dash-wide', 'fin-kpis', 'fin-chip', 'nt-lista', 'nt-row', 'nt-alerta', 'fin-filtro'].forEach(function (c) { assert.ok(CSS.indexOf('.' + c) !== -1, 'CSS de ' + c); });
 });
+
+test('Caixa de notificações (18/12): lê a coleção financeiro inteira, não só os 120 primeiros ids — compra registrada não fica vermelha', function () {
+  var txt = 'Compra aprovada de R$ 27,90 na carteira Saldo Livre, no estabelecimento BAR X.';
+  var fin = [];
+  for (var i = 0; i < 150; i++) fin.push({ id: 'a' + i, dados: { app: 'Swile BR', titulo: 'Compra aprovada', texto: 'Compra aprovada de R$ 1,00 na carteira Saldo Livre, no estabelecimento L' + i + '.', caderneta: 'registrado', valor: 1, em: i } });
+  fin.push({ id: 'zz', dados: { app: 'Swile BR', titulo: 'Compra aprovada', texto: txt, caderneta: 'registrado', valor: 27.9, em: 9e12 } });
+  var pedido = null;
+  var s = sb({ colecoes: { notificacoes: [{ id: 'n1', dados: { app: 'Swile BR', titulo: 'Compra aprovada', texto: txt, em: Date.now() } }], financeiro: fin } });
+  var orig = s.Firestore.listDocs;
+  s.Firestore.listDocs = function (col, n) { if (col === 'financeiro') pedido = n; var r = orig(col, n); return r.slice(0, n || 100); };
+  var r = J(s.dashboardNotificacoes('tok-dono'));
+  assert.ok(pedido >= 500, 'pede a coleção inteira (pediu ' + pedido + ')');
+  assert.deepStrictEqual([r.itens[0].classe, r.itens[0].alerta], ['registrada', false]);
+});

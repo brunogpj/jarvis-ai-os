@@ -2136,12 +2136,17 @@ function _telModoSom(v) {
 }
 
 function obterStatusDispositivo(token) {
+  var _t0 = Date.now();
   var sessao = getSessionUser(token);
   if (!sessao) return { ok: false, erro: 'não autorizado' };
   try {
+    var _t1 = Date.now();
     var telemetria = _telemetriaMesclada();
+    var _t2 = Date.now();
     // Logs: SÓ eventos ligados ao DISPOSITIVO (o card é "Logs do Celular", não a telemetria geral do agente).
-    return _obterStatusDispositivoLogs(telemetria);
+    var _r = _obterStatusDispositivoLogs(telemetria);
+    _r.tempos = { sessao: _t1 - _t0, telemetria: _t2 - _t1, logs: Date.now() - _t2 };   // 18/12: a aba levava ~30 s
+    return _r;
   } catch (e) {
     return { ok: false, erro: e.message };
   }

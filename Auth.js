@@ -86,18 +86,42 @@ function login(payload) {
 }
 
 /** Valida o token e devolve o usuário público, ou null. */
+/* Cache da sessão (18/12/2026). Toda chamada da interface (chat, Dashboard, Dispositivo…) passava por aqui
+ * e fazia DUAS leituras do Firestore em sequência (sessão e usuário): 0,4 a 1,0 s medidos na aba Dispositivo,
+ * mais da metade do tempo do servidor. Agora o resultado fica 5 min no CacheService. O logout e a edição do
+ * perfil apagam a entrada; a validade da sessão continua conferida pelo `expiraEm` guardado junto. Usuário com
+ * avatar grande (o JSON passa do limite de 100 KB do cache) simplesmente não é guardado. */
+var _SESSAO_CACHE_S = 300;
+function _sessaoCacheChave(token) { return 'sess_' + String(token); }
+function _sessaoCacheLimpar(token) {
+  try { if (token) CacheService.getScriptCache().remove(_sessaoCacheChave(token)); } catch (e) {}
+}
+
 function getSessionUser(token) {
   try {
     if (!token) return null;
+    try {
+      var c = CacheService.getScriptCache().get(_sessaoCacheChave(token));
+      if (c) {
+        var o = JSON.parse(c);
+        if (o && o.user && !(o.expiraEm && Number(o.expiraEm) < Date.now())) return o.user;
+      }
+    } catch (eC) {}
     var s = Firestore.getDoc('sessoes', token);
     if (!s) return null;
     if (s.expiraEm && Number(s.expiraEm) < Date.now()) {
       Firestore.deleteDoc('sessoes', token);
+      _sessaoCacheLimpar(token);
       return null;
     }
     var user = Firestore.getDoc('usuarios', s.uid);
     if (!user) return null;
-    return _authPublicUser(s.uid, user);
+    var pub = _authPublicUser(s.uid, user);
+    try {
+      var js = JSON.stringify({ user: pub, expiraEm: s.expiraEm || 0 });
+      if (js.length < 90000) CacheService.getScriptCache().put(_sessaoCacheChave(token), js, _SESSAO_CACHE_S);
+    } catch (eP) {}
+    return pub;
   } catch (err) {
     return null;
   }
@@ -106,6 +130,7 @@ function getSessionUser(token) {
 function logout(token) {
   try {
     if (token) Firestore.deleteDoc('sessoes', token);
+    _sessaoCacheLimpar(token);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err.message };
@@ -138,6 +163,7 @@ function updateProfile(token, payload) {
     }
     user.atualizadoEm = new Date().toISOString();
     Firestore.setDoc('usuarios', pub.uid, user);
+    _sessaoCacheLimpar(token);
     return { ok: true, user: _authPublicUser(pub.uid, user) };
   } catch (err) {
     return { ok: false, error: 'Erro ao atualizar perfil: ' + err.message };

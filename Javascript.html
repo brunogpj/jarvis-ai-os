@@ -49,6 +49,13 @@
         });
         if (typeof loadConversas === "function") loadConversas();
         atualizarStatusHeader();
+        // 18/12/2026: pré-carrega a aba Dispositivo em segundo plano, para ela abrir já com dados.
+        setTimeout(function () {
+          if (!hasBackend || !authToken || window._dispUltimo) return;
+          google.script.run.withSuccessHandler(function (r) {
+            if (r && r.ok) { window._dispUltimo = r; try { sessionStorage.setItem("jarvis-disp", JSON.stringify(r)); } catch (e) {} }
+          }).withFailureHandler(function () {}).obterStatusDispositivo(authToken);
+        }, 4000);
       }
       /* Atualiza o indicador de status no header (🟢 Online / 🟡 Reserva / 🔴 Sem IA). */
       function atualizarStatusHeader() {
@@ -181,6 +188,7 @@
       function doLogout() {
         if (hasBackend && authToken) { google.script.run.logout(authToken); }
         authToken = ""; currentUser = null; localStorage.removeItem(AUTH_KEY);
+        window._dispUltimo = null; try { sessionStorage.removeItem("jarvis-disp"); } catch (eSd) {}
         loginForm.reset(); signupForm.reset();
         avatarData = ""; avatarPic.innerHTML = avatarPlaceholder;
         switchTab("login");
@@ -2859,12 +2867,45 @@
 
       function loadDispositivo() {
         if (!dispTelemetryList || !dispLogsList || !authToken) return;
-        dispTelemetryList.innerHTML = "<li>Carregando status de telemetria...</li>";
-        dispLogsList.innerHTML = "<li>Carregando logs do celular...</li>";
+        var _dispT0 = Date.now();
+        /* 18/12/2026: a última leitura aparece NA HORA e a nova chega por cima. O servidor responde em ~0,5 s, mas o
+         * vaivém do google.script.run soma ~2,5 s fixos; a aba ficava em "Carregando…" esse tempo todo. */
+        var _dispAnt = null;
+        try { _dispAnt = window._dispUltimo || JSON.parse(sessionStorage.getItem("jarvis-disp") || "null"); } catch (eS) {}
+        if (_dispAnt && _dispAnt.ok) {
+          _dispRender(_dispAnt);
+          var _dh0 = document.querySelector("#dispositivoView .wpp-head p");
+          if (_dh0) _dh0.setAttribute("data-atualizando", "1");
+        } else {
+          dispTelemetryList.innerHTML = "<li>Carregando status de telemetria...</li>";
+          dispLogsList.innerHTML = "<li>Carregando logs do celular...</li>";
+        }
         google.script.run
           .withSuccessHandler(function (r) {
+            try { console.log("[Jarvis] dispositivo: " + (Date.now() - _dispT0) + " ms no total; servidor " + JSON.stringify(r && r.tempos)); } catch (eT) {}
+            var _dh1 = document.querySelector("#dispositivoView .wpp-head p");
+            if (_dh1) _dh1.removeAttribute("data-atualizando");
+            if (r && r.ok) {
+              window._dispUltimo = r;
+              try { sessionStorage.setItem("jarvis-disp", JSON.stringify(r)); } catch (eS2) {}
+            } else if (_dispAnt && _dispAnt.ok) {
+              return;   // falha momentânea: mantém a leitura que já está na tela
+            }
+            _dispRender(r);
+          })
+          .withFailureHandler(function (err) {
+            var _dh2 = document.querySelector("#dispositivoView .wpp-head p");
+            if (_dh2) _dh2.removeAttribute("data-atualizando");
+            if (_dispAnt && _dispAnt.ok) return;
+            _dispRender({ ok: false, erro: (err && err.message) || String(err) });
+          })
+          .obterStatusDispositivo(authToken);
+      }
+
+      function _dispRender(r) {
+        (function () {
             if (!r || !r.ok) {
-              dispTelemetryList.innerHTML = "<li>⚠️ Falha ao obter dados: " + (r ? r.erro : "erro") + "</li>";
+              dispTelemetryList.innerHTML = "<li>⚠️ Falha ao obter dados: " + escapeHtml(r ? r.erro : "erro") + "</li>";
               dispLogsList.innerHTML = "<li>⚠️ Sem conexão com o histórico.</li>";
               return;
             }
@@ -2914,21 +2955,16 @@
                 var ts = new Date(l.ts).toLocaleTimeString("pt-BR");
                 return "<li class='av-row' style='display:flex; flex-direction:column; padding: 10px; border-bottom:1px solid var(--glass-border);'>" +
                   "<div style='display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;'>" +
-                  "  <span style='color:" + color + "; font-weight:bold;'>" + icon + " " + l.tool + "</span>" +
+                  "  <span style='color:" + color + "; font-weight:bold;'>" + icon + " " + escapeHtml(l.tool) + "</span>" +
                   "  <span style='opacity:0.6;'>" + ts + "</span>" +
                   "</div>" +
-                  "<div style='font-size:12.5px; opacity:0.85;'>" + l.resumo + "</div>" +
+                  "<div style='font-size:12.5px; opacity:0.85;'>" + escapeHtml(l.resumo) + "</div>" +
                   "</li>";
               }).join("");
             } else {
               dispLogsList.innerHTML = "<li>Nenhum comando registrado no log.</li>";
             }
-          })
-          .withFailureHandler(function (err) {
-            dispTelemetryList.innerHTML = "<li>⚠️ Erro: " + err.message + "</li>";
-            dispLogsList.innerHTML = "<li>⚠️ Erro: " + err.message + "</li>";
-          })
-          .obterStatusDispositivo(authToken);
+        })();
       }
 
       if (dispRefreshBtn) {

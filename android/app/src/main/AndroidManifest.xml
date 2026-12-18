@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Tela "Ouvindo": reconhecimento de fala dentro do app. Só liga o microfone depois do toque no orbe. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Android 13+: sem esta permissão a notificação fixa do serviço de fala não aparece (a fala toca do mesmo jeito). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Abrir app, link e navegação a partir do fundo (ordem do Jarvis): o Android 10+ só deixa com "exibir sobre outros apps". -->
@@ -64,6 +67,10 @@
 
         <!-- Botões Sim / Não / Desfaz das notificações da caderneta. Não exportado: só as notificações do próprio app chegam aqui. -->
         <receiver android:name=".AcaoNotificacao" android:exported="false" />
+
+        <!-- Ao vivo (0.18): conversa em tempo real num WebView (Gemini Live por WebRTC). Não exportada. -->
+        <activity android:name=".AoVivoActivity" android:exported="false" android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Material.NoActionBar" android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <!-- Conversa por toque: janela transparente que chama o reconhecimento de fala do sistema. -->
         <activity

@@ -12,8 +12,8 @@ android {
         applicationId = "dev.jarvis.companion"
         minSdk = 26          // Android 8.0; o Redmi do dono roda Android 13
         targetSdk = 34
-        versionCode = 55
-        versionName = "0.17.1-visual"
+        versionCode = 56
+        versionName = "0.18.0-aovivo"
     }
 
     buildTypes {
@@ -42,6 +42,7 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.1.0"))
     implementation("com.google.firebase:firebase-messaging")
     implementation("androidx.security:security-crypto:1.1.0")
+    implementation("androidx.webkit:webkit:1.12.1")
     // Jetpack Compose (0.11.0): BOM fixa em 2025.02.00 (Compose 1.7 / Material 3 1.3), a última que compila com compileSdk 35.
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation("androidx.compose.ui:ui")

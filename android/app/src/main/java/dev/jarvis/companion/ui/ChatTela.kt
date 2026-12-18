@@ -1,5 +1,9 @@
 package dev.jarvis.companion.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
@@ -143,7 +147,7 @@ fun ChatTela(modifier: Modifier = Modifier) {
                     Spacer(Modifier.height(18.dp))
                     Text("Como posso ajudar?", style = MaterialTheme.typography.headlineSmall, color = Paleta.Texto)
                     Spacer(Modifier.height(6.dp))
-                    Text("Escreva, toque no microfone ou use um atalho. Segure um atalho para trocar a frase.", style = MaterialTheme.typography.bodyMedium,
+                    Text("Toque no orbe para conversar ao vivo, escreva ou use um atalho. Segure um atalho para trocar a frase.", style = MaterialTheme.typography.bodyMedium,
                         color = Paleta.Secundario, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             } else {
@@ -172,7 +176,7 @@ fun ChatTela(modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = texto, onValueChange = { texto = it }, modifier = Modifier.weight(1f),
-                placeholder = { Text("Escreva para o Jarvis", color = Paleta.Secundario) },
+                placeholder = { Text("Mensagem", color = Paleta.Secundario) },
                 shape = RoundedCornerShape(26.dp), maxLines = 4,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -181,6 +185,11 @@ fun ChatTela(modifier: Modifier = Modifier) {
                     focusedTextColor = Paleta.Texto, unfocusedTextColor = Paleta.Texto
                 )
             )
+            // 18/12/2026 (0.18): o orbe abre o Ao vivo — conversa por voz em tempo real (Gemini Live), com interrupção e câmera.
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Paleta.BalaoVoce).border(1.dp, Paleta.Destaque, CircleShape)
+                .clickable { ctx.startActivity(Intent(ctx, dev.jarvis.companion.AoVivoActivity::class.java)) }
+                .semantics { contentDescription = "Conversa ao vivo com o Jarvis" },
+                contentAlignment = Alignment.Center) { Orbe(30.dp, pulsando = true) }
             BotaoRedondo("🎙", "Falar com o Jarvis", { ctx.startActivity(Intent(ctx, ConversaActivity::class.java)) })
             BotaoRedondo("↑", "Enviar", { enviar() }, preenchido = true)
         }

@@ -3523,6 +3523,30 @@ function doPost(e) {
 
     // CONVERSA DO APP ANDROID (0.3.0): mesmo caminho do voice_command (cadeia determinística, rid idempotente, falar:'local'),
     // mas autenticado pelo token PRÓPRIO do app. Só troca a ação e o token aqui; o resto do fluxo é o da macro.
+    // AO VIVO NO APP (18/12/2026): o iframe do web app do Apps Script não recebe microfone (o Google não põe `microphone` no allow
+    // do sandboxFrame), então a conversa em tempo real vive no app Android. op: iniciar → {interactionId, authToken, ...};
+    // ferramenta → resultado de UMA ferramenta de leitura; fim → registra duração e custo (uma vez por interação).
+    if (body && body.action === "android_live") {
+      var _tkLv = PropertiesService.getScriptProperties().getProperty('ANDROID_API_TOKEN');
+      if (!body.token || !_tkLv || body.token !== _tkLv) return ContentService.createTextOutput("Erro: Não autorizado").setMimeType(ContentService.MimeType.TEXT);
+      var _spLv = PropertiesService.getScriptProperties();
+      var _donoLv = _spLv.getProperty('OWNER_EMAIL') || '';
+      var _outLv;
+      try {
+        if (body.op === 'iniciar') {
+          var _nomeLv = String(_spLv.getProperty('FIN_NOME_DONO') || '').split(/\s+/)[0];
+          _outLv = Live.iniciar({ modo: body.modo === 'duplex' ? 'duplex' : 'padrao', nome: _nomeLv });
+        } else if (body.op === 'ferramenta') {
+          _outLv = { ok: true, resultado: Live.ferramenta(String(body.nome || ''), body.args || {}, _donoLv) };
+        } else if (body.op === 'fim') {
+          var _chLv = 'live_fim_' + String(body.interactionId || '').slice(-40);
+          var _cLv = CacheService.getScriptCache();
+          if (body.interactionId && _cLv.get(_chLv)) _outLv = { ok: true, repetido: true };   // o /exec perde respostas: o app repete
+          else { _outLv = Live.encerrar(body); if (body.interactionId) _cLv.put(_chLv, '1', 21600); }
+        } else _outLv = { ok: false, erro: 'op inválida' };
+      } catch (eLv) { _outLv = { ok: false, erro: eLv.message }; }
+      return ContentService.createTextOutput(JSON.stringify(_outLv)).setMimeType(ContentService.MimeType.JSON);
+    }
     if (body && body.action === "android_conversa") {
       var _spCv = PropertiesService.getScriptProperties(), _tkCv = _spCv.getProperty('ANDROID_API_TOKEN');
       if (!body.token || !_tkCv || body.token !== _tkCv) return ContentService.createTextOutput("Erro: Não autorizado").setMimeType(ContentService.MimeType.TEXT);

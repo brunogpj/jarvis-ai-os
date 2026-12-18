@@ -97,7 +97,7 @@ var Conciliacao = (function () {
       if (typeof GastoIA !== 'undefined' && GastoIA.esgotado()) return { ok: false, erro: 'O teto de gasto do Gemini no mês foi atingido; não consigo ler imagens agora.' };
       var parts = [{ text: _instrucao(hoje) }];
       imagens.forEach(function (a) { parts.push({ inlineData: { mimeType: a.mimeType, data: a.data } }); });
-      var modelo = PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL') || 'gemini-2.5-flash';
+      var modelo = PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL') || 'gemini-3.8-flash';
       var g = Gemini.gerarComModelo({ contents: [{ role: 'user', parts: parts }], generationConfig: { temperature: 0, maxOutputTokens: 4096, responseMimeType: 'application/json', responseJsonSchema: ESQUEMA }, _thinking: 'low' }, modelo, { soPago: true });   // o print tem dados financeiros: só a chave paga
       var cand = g.data && g.data.candidates && g.data.candidates[0], txt = '';
       ((cand && cand.content && cand.content.parts) || []).forEach(function (p) { if (!p.thought && typeof p.text === 'string') txt += p.text; });

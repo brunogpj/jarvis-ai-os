@@ -1,7 +1,8 @@
 // ===================================================================================
 // Gemini.js — Caller central da API Gemini com CASCATA de chaves/modelos.
-//   1) Primária:  GEMINI_API_KEY           (faturamento) + GEMINI_MODEL          (default gemini-flash-latest)
-//   2) Fallback:  GEMINI_API_KEY_FALLBACK  (free tier)   + GEMINI_MODEL_FALLBACK (default gemini-2.5-flash)
+//   1) Primária:  GEMINI_API_KEY           (faturamento) + GEMINI_MODEL          (default gemini-3.8-flash)
+//   2) Fallback:  GEMINI_API_KEY_FALLBACK  (free tier)   + GEMINI_MODEL_FALLBACK (default gemini-3.6-flash)
+//   18/12/2026: o gemini-2.5-flash foi aposentado (o Google redireciona para o 3.5-flash-lite) e saiu de todos os padrões.
 // Se a primária falhar (cota/faturamento/erro), tenta automaticamente a fallback.
 // Todos os módulos (Jarvis, SkillsManager, DriveUploads) usam Gemini.gerar(payload).
 // ===================================================================================
@@ -14,9 +15,13 @@ var Gemini = (function () {
   function _p(k) { return PropertiesService.getScriptProperties().getProperty(k); }
 
   // Modelos a tentar, em ordem. Sobrescrevíveis por Script Property (rota config_gemini).
+  // Comparação de modelos (ler_debug modelosAB, 18/12): força UM modelo nesta execução, SEM reserva, para medir o modelo em si.
+  var _modeloForcado = null;
+  function forcarModelo(m) { _modeloForcado = (m && /^gemini-[a-z0-9.-]{3,60}$/.test(String(m))) ? String(m) : null; }
   function _models() {
+    if (_modeloForcado) return [_modeloForcado];
     var m1 = _p('GEMINI_MODEL') || 'gemini-3.8-flash';           // 14/10: padrão novo (o 2.5 só atende quem já o usava)
-    var m2 = _p('GEMINI_MODEL_FALLBACK') || 'gemini-2.5-flash';
+    var m2 = _p('GEMINI_MODEL_FALLBACK') || 'gemini-3.6-flash';   // 18/12: o 2.5-flash foi aposentado
     var arr = [m1];
     if (m2 && m2 !== m1) arr.push(m2);
     return arr;
@@ -122,7 +127,9 @@ var Gemini = (function () {
     if (!level) return body;
     var gc = {}; var src = payload.generationConfig || {}; for (var k in src) gc[k] = src[k];
     var m = String(model || '');
-    if (/^gemini-3/.test(m)) {
+    // 18/12: Gemini 4 (Hydrogen/Neon/Carbon) também usa thinkingLevel. Sem esta linha o hint sumia e o Hydrogen pensava no
+    // padrão dele (high): mais tokens de saída cobrados e resposta mais lenta que o 3.8 Flash, que usa medium por padrão.
+    if (/^gemini-(3|4)/.test(m)) {
       gc.thinkingConfig = { thinkingLevel: (level === 'high') ? 'high' : 'low' };
     } else if (/^gemini-2\.5-flash(-\d|$)/.test(m)) {            // 2.5-flash (NÃO o lite, que não pensa)
       gc.thinkingConfig = { thinkingBudget: (level === 'high') ? -1 : 0 }; // -1 dinâmico | 0 desliga
@@ -167,7 +174,7 @@ var Gemini = (function () {
   }
 
   /**
-   * Gera uma IMAGEM a partir de um prompt (modelo "nano banana" = gemini-2.5-flash-image).
+   * Gera uma IMAGEM a partir de um prompt (família Nano Banana; padrão em GEMINI_IMAGE_MODEL).
    * Usa a chave de FATURAMENTO (GEMINI_API_KEY) — o free tier costuma recusar image-gen.
    * @param {string} prompt  descrição da imagem desejada
    * @param {Object} [opts]  { model } para sobrescrever o modelo
@@ -205,10 +212,21 @@ var Gemini = (function () {
     for (var i = 0; i < parts.length; i++) {
       var p = parts[i];
       if (p.inlineData && p.inlineData.data) {
-        return { base64: p.inlineData.data, mimeType: p.inlineData.mimeType || 'image/png', model: model };
+        return { base64: p.inlineData.data, mimeType: mimeDaImagem(p.inlineData.data, p.inlineData.mimeType), model: model };
       }
     }
     throw new Error('O modelo não retornou imagem. Reformule o prompt ou verifique o modelo (' + model + ').');
+  }
+
+  /** O tipo da imagem pelo CONTEÚDO, não pelo rótulo (18/12, notas do Tanaike sobre o Nano Banana 3: a API às vezes devolve
+   *  bytes JPEG anunciados como PNG, e quem grava "x.png" com JPEG dentro quebra leitores estritos). PURA. */
+  function mimeDaImagem(b64, rotulo) {
+    var c = String(b64 || '').slice(0, 8);
+    if (c.indexOf('/9j/') === 0) return 'image/jpeg';
+    if (c.indexOf('iVBORw') === 0) return 'image/png';
+    if (c.indexOf('UklGR') === 0) return 'image/webp';
+    if (c.indexOf('R0lGOD') === 0) return 'image/gif';
+    return rotulo || 'image/png';
   }
 
   /**
@@ -257,7 +275,7 @@ var Gemini = (function () {
       generationConfig: { temperature: 0.3 }
     };
     // 14/10: gemini-2.0-flash foi desligado em 01/06/2026 e saiu da reserva.
-    var modelos = [(_p('GEMINI_SEARCH_MODEL') || 'gemini-3.5-flash-lite'), 'gemini-2.5-flash']
+    var modelos = [(_p('GEMINI_SEARCH_MODEL') || 'gemini-3.5-flash-lite'), (_p('GEMINI_MODEL_FALLBACK') || 'gemini-3.6-flash')]
       .filter(function (x, i, a) { return x && a.indexOf(x) === i; });
     var r = _fetchComCascata('busca web', payload, modelos);
     return _lerBusca(r.data);
@@ -337,7 +355,7 @@ var Gemini = (function () {
       tools: [{ url_context: {} }],
       generationConfig: { temperature: 0.2 }
     };
-    var modelos = [(_p('GEMINI_MODEL') || 'gemini-3.8-flash'), 'gemini-2.5-flash']
+    var modelos = [(_p('GEMINI_MODEL') || 'gemini-3.8-flash'), (_p('GEMINI_MODEL_FALLBACK') || 'gemini-3.6-flash')]
       .filter(function (x, i, a) { return x && a.indexOf(x) === i; });
     var r = _fetchComCascata('url_context', payload, modelos);
     var data = r.data;
@@ -573,7 +591,7 @@ var Gemini = (function () {
     return null;
   }
 
-  return { gerar: gerar, gerarComModelo: gerarComModelo, notarFalha: notarFalha, notarSucessoPago: notarSucessoPago, capGoogle: capGoogle, sondarChavePaga: sondarChavePaga, temChave: temChave, gerarImagem: gerarImagem, pesquisarWeb: pesquisarWeb, pesquisarWebVarias: pesquisarWebVarias, registrarUso: registrarUso, chaveDireta: chaveDireta, lerUrl: lerUrl, embeddar: embeddar, gerarTextoFallback: gerarTextoFallback };
+  return { mimeDaImagem: mimeDaImagem, forcarModelo: forcarModelo, gerar: gerar, gerarComModelo: gerarComModelo, notarFalha: notarFalha, notarSucessoPago: notarSucessoPago, capGoogle: capGoogle, sondarChavePaga: sondarChavePaga, temChave: temChave, gerarImagem: gerarImagem, pesquisarWeb: pesquisarWeb, pesquisarWebVarias: pesquisarWebVarias, registrarUso: registrarUso, chaveDireta: chaveDireta, lerUrl: lerUrl, embeddar: embeddar, gerarTextoFallback: gerarTextoFallback };
 })();
 
 /** Diagnóstico do MODO RESERVA: testa os provedores alternativos (Anthropic/OpenRouter/NVIDIA). Rode no editor. */
@@ -613,39 +631,50 @@ function configurarReservaFree(chaves) {
 /** Config padrão de modelos. */
 function configurarModelosGemini() {
   var p = PropertiesService.getScriptProperties();
-  p.setProperty('GEMINI_MODEL', 'gemini-2.5-flash');
-  p.setProperty('GEMINI_MODEL_FALLBACK', 'gemini-2.5-flash-lite');
+  p.setProperty('GEMINI_MODEL', 'gemini-3.8-flash');
+  p.setProperty('GEMINI_MODEL_FALLBACK', 'gemini-3.6-flash');
   p.setProperty('GEMINI_ORDER', 'billing_first');
-  Logger.log('✅ Modelos: gemini-2.5-flash → gemini-2.5-flash-lite (billing_first).');
+  Logger.log('✅ Modelos: gemini-3.8-flash → gemini-3.6-flash (billing_first).');
 }
 
-/** MODO ROBUSTO: gemini-2.5-flash como primário — function calling confiável (use para a demo). */
+/** MODO ROBUSTO: gemini-3.8-flash como primário e 3.6-flash de reserva — function calling confiável (use para a demo). */
 function usarModeloRobusto() {
   var p = PropertiesService.getScriptProperties();
-  p.setProperty('GEMINI_MODEL', 'gemini-2.5-flash');
-  p.setProperty('GEMINI_MODEL_FALLBACK', 'gemini-2.5-flash-lite');
-  Logger.log('✅ Modo ROBUSTO ativo: gemini-2.5-flash (primário) → flash-lite (reserva). Mais confiável (~+10s).');
+  p.setProperty('GEMINI_MODEL', 'gemini-3.8-flash');
+  p.setProperty('GEMINI_MODEL_FALLBACK', 'gemini-3.6-flash');
+  Logger.log('✅ Modo ROBUSTO ativo: gemini-3.8-flash (primário) → gemini-3.6-flash (reserva).');
 }
 
-/** GEMINI 3 (Pro/AI Pro): gemini-3-flash-preview como primário, 2.5-flash como reserva automática.
+/** GEMINI 4 HYDROGEN (18/12): o Hydrogen como agente e o 3.8 Flash de reserva. Desde 01/01/2027 os dois custam o mesmo
+ *  (US$ 1,50 / 7,50 por 1M). Só ligar depois de medir: ler_debug { modelosAB: { modelos: ['gemini-3.8-flash','gemini-4-hydrogen'] } }.
+ *  Voltar: usarGemini3(). Também dá para trocar sem editor pela rota config_gemini. */
+function usarGemini4Hydrogen() {
+  var p = PropertiesService.getScriptProperties();
+  p.setProperty('GEMINI_MODEL', 'gemini-4-hydrogen');
+  p.setProperty('GEMINI_MODEL_FALLBACK', 'gemini-3.8-flash');
+  p.setProperty('GEMINI_ORDER', 'billing_first');
+  return { GEMINI_MODEL: 'gemini-4-hydrogen', GEMINI_MODEL_FALLBACK: 'gemini-3.8-flash' };
+}
+
+/** GEMINI 3: gemini-3.8-flash como primário, 3.6-flash como reserva automática.
  *  O loop FC já devolve as `parts` do modelo verbatim (Jarvis.js ~2213), preservando o
  *  thoughtSignature que o Gemini 3 (pensante) exige no multi-turn de function-calling.
- *  Se a chave ainda não tiver acesso ao 3, a cascata cai sozinha para o 2.5-flash. */
+ *  Se o 3.8 estiver sobrecarregado, a cascata cai sozinha para o 3.6. */
 function usarGemini3() {
   var p = PropertiesService.getScriptProperties();
   p.setProperty('GEMINI_MODEL', 'gemini-3.8-flash');
-  p.setProperty('GEMINI_MODEL_FALLBACK', 'gemini-2.5-flash');
+  p.setProperty('GEMINI_MODEL_FALLBACK', 'gemini-3.6-flash');
   p.setProperty('GEMINI_ORDER', 'billing_first');
-  Logger.log('✅ Gemini 3 ativo: gemini-3.8-flash → gemini-2.5-flash (fallback). Rode rodarQA() para validar o loop FC ao vivo.');
-  return { GEMINI_MODEL: 'gemini-3.8-flash', GEMINI_MODEL_FALLBACK: 'gemini-2.5-flash' };
+  Logger.log('✅ Gemini 3 ativo: gemini-3.8-flash → gemini-3.6-flash (fallback). Rode rodarQA() para validar o loop FC ao vivo.');
+  return { GEMINI_MODEL: 'gemini-3.8-flash', GEMINI_MODEL_FALLBACK: 'gemini-3.6-flash' };
 }
 
-/** MODO RÁPIDO: gemini-2.5-flash-lite como primário — mais veloz, porém menos confiável em FC. */
+/** MODO RÁPIDO: gemini-3.5-flash-lite como primário — mais veloz, porém menos confiável em FC. */
 function usarModeloRapido() {
   var p = PropertiesService.getScriptProperties();
-  p.setProperty('GEMINI_MODEL', 'gemini-2.5-flash-lite');
-  p.setProperty('GEMINI_MODEL_FALLBACK', 'gemini-2.5-flash');
-  Logger.log('✅ Modo RÁPIDO ativo: gemini-2.5-flash-lite (primário) → 2.5-flash (reserva).');
+  p.setProperty('GEMINI_MODEL', 'gemini-3.5-flash-lite');
+  p.setProperty('GEMINI_MODEL_FALLBACK', 'gemini-3.6-flash');
+  Logger.log('✅ Modo RÁPIDO ativo: gemini-3.5-flash-lite (primário) → 3.6-flash (reserva).');
 }
 
 /** Diagnóstico do URL context: lê uma URL pública via Gemini.lerUrl e devolve uma amostra. */

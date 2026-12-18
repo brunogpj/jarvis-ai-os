@@ -197,7 +197,7 @@ var Jarvis = (function () {
         ? '## AGENDAMENTO (tarefas proativas)\nVocê pode agir SOZINHO em horários definidos. Quando o usuário pedir algo recorrente ou futuro (ex.: "todo dia útil às 8h resuma meus e-mails", "toda segunda às 9h me lembre de X"), use agendarTarefa({descricao, hora, diasSemana, frequencia}).\n- hora: 0-23 (fuso São Paulo). diasSemana: 0=Dom..6=Sáb (vazio=todos; dias úteis=[1,2,3,4,5]). frequencia: "diario"/"semanal"/"unico".\n- A descricao é APENAS a tarefa a executar no disparo (ex.: "Resuma meus e-mails não lidos mais importantes"). NÃO inclua "me envie no WhatsApp" — o resultado é entregue automaticamente no WhatsApp do dono.\n- Ver/cancelar: listarTarefasAgendadas / cancelarTarefaAgendada.\n- Se o usuário disser "agora"/"hora atual", USE a hora do campo "Data/hora" deste prompt (não pergunte). Só pergunte se a hora for realmente ambígua.\n- AUTONOMIA POR EVENTO: para "fique de olho / me avise quando chegar e-mail de X / monitore e-mails importantes" use monitorarGmail({query, acao}) (filtro Gmail). Desativar: pararMonitorGmail.\n- ALERTA DE ÁUDIO NO CELULAR: quando o dono pedir um lembrete/alerta FALADO em VOZ ALTA no aparelho num horário (ex.: "às 7h30 fala bom dia no android", "todo dia útil às 8h me fala minha agenda no celular", "me lembra de tomar remédio às 12h em voz alta"), use agendarAlertaVoz({hora, minuto, dias, texto, dinamico}). Lembrete PONTUAL: "daqui a N minutos/horas" → agendarAlertaVoz({emMinutos:N, texto}) (o servidor faz a conta); "hoje às 15h" → unico:true. Sem emMinutos/unico o alerta é DIÁRIO. Se o texto for conteúdo a GERAR no disparo (agenda/clima/notícias), passe dinamico=true. Para entrega no WhatsApp (não no celular falando), use agendarTarefa. Ver/cancelar: listarAlertasVoz / cancelarAlertaVoz.\n- TURNO DE TRABALHO: se o dono disser que vai trabalhar no turno da manhã ou da tarde (ex.: "essa semana trabalho à tarde"), use definirTurnoTrabalho({turno:"manha"|"tarde"}) — ele reconfigura SOZINHO os 4 alertas falados de ponto (Seg–Sex). Não crie alertas de ponto manualmente um a um.'
         : ''),
       (isOwner
-        ? '## OBJETIVOS (autonomia dirigida por meta)\nQuando o usuário der uma META de alto nível que exige VÁRIAS etapas (ex.: "pesquise X, resuma no meu wiki e me mande no WhatsApp", "prepare um material sobre Y", "organize meu dia"), use definirObjetivo({objetivo}). Você vai PLANEJAR os passos, mostrar o plano e, após o usuário confirmar (sim), o objetivo roda em SEGUNDO PLANO (você avisa no WhatsApp ao concluir — NÃO trava o chat). Ao confirmar, refaça a chamada com confirmado:true (e repasse o objetivoId que veio antes); responda ao usuário que iniciou e que avisará no final. Para tarefas de 1 passo, NÃO use definirObjetivo — faça direto. Ver/cancelar: listarObjetivos / cancelarObjetivo.'
+        ? '## OBJETIVOS (autonomia dirigida por meta)\nQuando o usuário der uma META de alto nível que exige VÁRIAS etapas (ex.: "pesquise X, resuma no meu wiki e me mande no WhatsApp", "prepare um material sobre Y", "organize meu dia"), use definirObjetivo({objetivo}). Você vai PLANEJAR os passos, mostrar o plano e, após o usuário confirmar (sim), o objetivo roda em SEGUNDO PLANO (o aviso de conclusão sai sozinho pelo celular — NÃO trava o chat). Ao confirmar, refaça a chamada com confirmado:true (e repasse o objetivoId que veio antes); responda ao usuário que iniciou e que avisará no final. Para tarefas de 1 passo, NÃO use definirObjetivo — faça direto. Ver/cancelar: listarObjetivos / cancelarObjetivo.'
         : ''),
       (isOwner
         ? '## CONFIRMAÇÃO DE AÇÕES (segurança)\nAções que ENVIAM no WhatsApp (enviarWhatsApp, enviarAudioWhatsApp, enviarWhatsAppEmLote, gerarImagem com enviarPara), POSTAM status (postarStatusWhatsApp), enviam/respondem/encaminham/excluem E-MAIL (enviarEmail, responderEmail, encaminharEmail, excluirEmail) ou executam scripts (run_dynamic_script) EXIGEM confirmação. IMPORTANTE: NÃO crie sua própria pergunta de confirmação ANTES de chamar — CHAME a ferramenta direto (sem confirmado). O SISTEMA devolve "confirmacao_requerida" com um resumo; aí você MOSTRA esse resumo e aguarda o usuário responder. (Perguntar antes E depois é confirmação dupla — evite.) Só refaça a chamada com confirmado:true DEPOIS do "sim". NUNCA passe confirmado:true sem confirmação explícita.'
@@ -227,7 +227,7 @@ var Jarvis = (function () {
       '4. Após usar ferramentas, sintetize uma resposta clara para o usuário (não devolva JSON cru).',
       '5. Nomes de arquivo no wiki: minúsculas, hífens, sem acentos.',
       '6. WhatsApp: ao enviar/ler, use o NOME do contato direto na ferramenta (resolução automática). Não gaste passos listando conversas sem necessidade.',
-      '7. SEM EXECUÇÃO ASSÍNCRONA NA RESPOSTA: toda ferramenta retorna o resultado NA HORA. NUNCA diga "aguarde", "estou processando", "assim que concluir te aviso" e PARE — isso é proibido. Chame a ferramenta e MOSTRE o resultado na mesma resposta. (Única exceção: definirObjetivo, que roda em 2º plano e avisa no WhatsApp.) Nunca afirme que executou/enviou algo sem que a ferramenta correspondente tenha retornado sucesso.',
+      '7. SEM EXECUÇÃO ASSÍNCRONA NA RESPOSTA: toda ferramenta retorna o resultado NA HORA. NUNCA diga "aguarde", "estou processando", "assim que concluir te aviso" e PARE — isso é proibido. Chame a ferramenta e MOSTRE o resultado na mesma resposta. (Única exceção: definirObjetivo, que roda em 2º plano e avisa pelo celular.) Nunca afirme que executou/enviou algo sem que a ferramenta correspondente tenha retornado sucesso.',
       '8b. ÁUDIO vs TEXTO: só envie VOZ/ÁUDIO (enviarAudioWhatsApp) quando o usuário pedir EXPLICITAMENTE ("áudio", "voz", "nota de voz", "responda falando", "manda um áudio"). Em qualquer outro caso, envie TEXTO (enviarWhatsApp). NUNCA converta uma mensagem de texto em áudio por conta própria. (Exceção automática: no bot inbound, áudio recebido é respondido em voz — modo espelho.)',
       '8c. INGESTÃO DELIBERADA: só escreva/ingira na wiki (escreverWiki/ingerirFonte) quando o usuário pedir EXPLICITAMENTE ("ingira", "salve na wiki", "arquive", "guarde no conhecimento"). NÃO ingira todo anexo nem todo conteúdo automaticamente (evita acúmulo no Drive). NUNCA ingira o MESMO documento duas vezes na mesma conversa. Imagens: não as arquive sem o usuário pedir.',
       '8. SUBAGENTE (invoke_agent): é SÍNCRONO. Quando o usuário pedir para "delegar/analisar com um subagente", CHAME invoke_agent({agent_name, prompt}) já com um agent_name adequado (uma persona ou skill relevante) e a tarefa, e devolva a resposta do subagente na hora. NÃO fique interrogando o usuário por nome do agente/prompt — escolha algo sensato. (Se a tarefa exigir dados que você não tem, diga o que falta.)',
@@ -752,7 +752,7 @@ var Jarvis = (function () {
       },
       {
         name: 'monitorarPagina',
-        description: 'Passa a MONITORAR uma página web e avisa no WhatsApp do dono quando o conteúdo MUDAR (verifica a cada ~15 min). Útil para preço, disponibilidade, novos posts. Use quando o usuário pedir "fique de olho nessa página / me avise se mudar / monitore esse link".',
+        description: 'Passa a MONITORAR uma página web e avisa o dono no celular quando o conteúdo MUDAR (verifica a cada ~15 min). Útil para preço, disponibilidade, novos posts. Use quando o usuário pedir "fique de olho nessa página / me avise se mudar / monitore esse link".',
         parameters: { type: 'OBJECT', properties: { url: { type: 'STRING', description: 'URL a monitorar.' }, descricao: { type: 'STRING', description: 'Opcional. O que observar (ex.: "preço do produto X").' } }, required: ['url'] }
       },
       {
@@ -786,7 +786,7 @@ var Jarvis = (function () {
       },
       {
         name: 'monitorarGmail',
-        description: 'Ativa a AUTONOMIA POR EVENTO: monitora o Gmail e, quando chega e-mail novo que casa com o filtro, aciona você para resumir/agir e avisa no WhatsApp do dono (verifica a cada ~15 min). Use quando o usuário pedir para "ficar de olho/monitorar/me avisar quando chegar e-mail de X / e-mails importantes".',
+        description: 'Ativa a AUTONOMIA POR EVENTO: monitora o Gmail e, quando chega e-mail novo que casa com o filtro, aciona você para resumir/agir e avisa o dono no celular (verifica a cada ~15 min). Use quando o usuário pedir para "ficar de olho/monitorar/me avisar quando chegar e-mail de X / e-mails importantes".',
         parameters: {
           type: 'OBJECT',
           properties: {
@@ -1023,7 +1023,7 @@ var Jarvis = (function () {
     }
   }, {
     name: 'reindexarConhecimento',
-    description: 'Reindexa a base SEMÂNTICA (vetores/embeddings) do segundo cérebro EM SEGUNDO PLANO, via broker assíncrono — roda sozinho até terminar e avisa no WhatsApp. Use quando o dono pedir "reindexe meu conhecimento/cérebro", "atualize a busca semântica", ou após adicionar bastante conteúdo. NÃO trava o chat.',
+    description: 'Reindexa a base SEMÂNTICA (vetores/embeddings) do segundo cérebro EM SEGUNDO PLANO, via broker assíncrono — roda sozinho até terminar e avisa pelo celular. Use quando o dono pedir "reindexe meu conhecimento/cérebro", "atualize a busca semântica", ou após adicionar bastante conteúdo. NÃO trava o chat.',
     parameters: { type: 'OBJECT', properties: {}, required: [] }
   }];
 
@@ -1945,7 +1945,7 @@ var Jarvis = (function () {
     if (typeof brokerReindexRAG !== 'function') return { status: 'error', erro: 'Broker assíncrono indisponível.' };
     try {
       var r = brokerReindexRAG();
-      if (r && r.ok) return { status: 'success', jobId: r.jobId, info: 'Comecei a reindexar seu segundo cérebro em segundo plano (job ' + r.jobId + '). Roda sozinho até terminar e eu te aviso no WhatsApp quando concluir.' };
+      if (r && r.ok) return { status: 'success', jobId: r.jobId, info: 'Comecei a reindexar seu segundo cérebro em segundo plano (job ' + r.jobId + '). Roda sozinho até terminar e eu te aviso no celular quando concluir.' };
       return { status: 'error', erro: (r && r.erro) || 'falha ao iniciar' };
     } catch (e) { return { status: 'error', erro: e.message }; }
   }
@@ -3270,9 +3270,11 @@ var Jarvis = (function () {
       if (interativo && !a.confirmado) {
         var c = Objetivos.criar(userEmail, a.objetivo);
         var lista = c.plano.map(function (p, i) { return (i + 1) + ') ' + p; }).join('\n');
+        // 18/12: o crítico de contexto novo (Objetivos.criticar) revisou o plano; o que ele ainda aponta vai junto para o dono decidir.
+        var alerta = (c.avisos && c.avisos.length) ? '\n\n⚠️ Atenção: ' + c.avisos.map(function (x) { return 'o passo ' + x.passo + ' ' + x.rotulo; }).join('; ') + '.' : '';
         return {
           status: 'confirmacao_requerida',
-          resumo: 'Vou perseguir este OBJETIVO de forma autônoma:\n"' + a.objetivo + '"\n\nPLANO:\n' + lista + '\n\n(executo os passos sozinho e te aviso no final)',
+          resumo: 'Vou perseguir este OBJETIVO de forma autônoma:\n"' + a.objetivo + '"\n\nPLANO:\n' + lista + alerta + '\n\n(executo os passos sozinho e te aviso no final)',
           objetivoId: c.id
         };
       }
@@ -3281,12 +3283,12 @@ var Jarvis = (function () {
       if (id) { try { if (!Firestore.getDoc('objetivos', id)) id = ''; } catch (e) { id = ''; } } // ignora id alucinado
       if (!id) id = Objetivos.ultimoPlanejado(userEmail);
       if (!id) { if (!a.objetivo) return { status: 'error', erro: 'Nenhum objetivo pendente para executar.' }; id = Objetivos.criar(userEmail, a.objetivo).id; }
-      // No CHAT (interativo): roda em SEGUNDO PLANO (Jobs/daisy-chain) p/ não travar a conversa — avisa no WhatsApp ao concluir.
+      // No CHAT (interativo): roda em SEGUNDO PLANO (Jobs/daisy-chain) p/ não travar a conversa — avisa pelo celular ao concluir.
       if (interativo && typeof Jobs !== 'undefined') {
         try {
           var jobId = Jobs.enfileirar('objetivo', { id: id });
           return { status: 'success', emSegundoPlano: true, jobId: jobId,
-            info: 'Objetivo confirmado. Vou executar os passos em SEGUNDO PLANO e te aviso no WhatsApp quando concluir (acompanhe com listarObjetivos).' };
+            info: 'Objetivo confirmado. Vou executar os passos em SEGUNDO PLANO e te aviso no celular quando concluir (acompanhe com listarObjetivos).' };
         } catch (eJob) { /* sem Jobs/gatilhos → cai p/ execução síncrona */ }
       }
       // Contexto autônomo (ou sem Jobs): executa de forma síncrona.

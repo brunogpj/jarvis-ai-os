@@ -3,7 +3,7 @@
 //
 // O Google só mostra o custo horas (às vezes dias) depois, e não corta sozinho: o limite de R$ 1.482,74 da conta
 // é do nível dele, não um teto de gasto. Aqui cada chamada soma tokens × preço (da tabela abaixo, copiada da página
-// de preços da Gemini API em 14/10/2026), e o total do mês fica em Script Properties. Estimativa, não fatura:
+// de preços da Gemini API em 14/10/2026 e revista em 18/12/2026), e o total do mês fica em Script Properties. Estimativa, não fatura:
 // pode errar para menos se duas execuções gravarem no mesmo instante, e o câmbio (GEMINI_USD_BRL) é aproximado.
 //
 // Teto: GEMINI_ORCAMENTO_BRL (padrão 29,65 = 2% do limite). Avisa em 50%, 80% e 100% (uma vez por mês cada).
@@ -22,6 +22,13 @@ var GastoIA = (function () {
    * (inclui os tokens de raciocínio), oa = saída de ÁUDIO ou IMAGEM (modelos de TTS e de imagem).
    * dobraEm: a partir dessa data o preço dobra (anunciado na página de preços). O primeiro padrão que casar vale. */
   var PRECOS = [
+    { re: /^gemini-decision/,              i: 0.10, o: 0 },      // Decisions API: só entrada, zero token de saída
+    { re: /^gemini-transcribe/,            i: 1.25, o: 7.50 },
+    { re: /^gemini-4-carbon/,              i: 4.00, o: 20.00 },
+    { re: /^gemini-4-argon/,               i: 4.00, o: 20.00 },  // desde 15/12/2026 vai para o Carbon e é cobrado como ele
+    { re: /^gemini-4-neon/,                i: 3.00, o: 15.00 },
+    { re: /^gemini-4-hydrogen/,            i: 1.50, o: 7.50 },
+    { re: /^gemini-embedding-001/,         i: 0.15, o: 0 },
     { re: /^gemini-3\.8-flash-lite-tts/,   i: 0.50, o: 0.50, oa: 6.00,  dobraEm: '2027-01-01' },
     { re: /^gemini-3\.8-flash-tts/,        i: 0.50, o: 0.50, oa: 9.00,  dobraEm: '2027-01-01' },
     { re: /tts/,                           i: 0.50, o: 0.50, oa: 10.00 },
@@ -31,7 +38,6 @@ var GastoIA = (function () {
     { re: /^gemini-2\.5-flash-image/,      i: 0.30, o: 2.50, oa: 30.00 },
     { re: /^gemini-nano-banana/,           i: 1.50, o: 7.50, oa: 30.00 },
     { re: /^gemini-embedding/,             i: 0.20, o: 0 },
-    { re: /^gemini-4-argon/,               i: 2.00, o: 10.00, dobraEm: '2026-12-01' },
     { re: /^gemini-3\.1-pro/,              i: 2.00, o: 12.00 },
     { re: /^gemini-3-flash-preview/,       i: 0.50, ia: 1.00, o: 3.00 },
     { re: /^gemini-3\.5-flash-lite/,       i: 0.30, o: 2.50 },

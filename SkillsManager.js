@@ -9,7 +9,7 @@ const SkillsManager = {
 
   CACHE_KEY: 'skillsmanager_jarvis',
   CACHE_TTL: 3600, // 1h
-  SUBAGENT_MODEL: 'gemini-2.5-flash',
+  SUBAGENT_MODEL: 'gemini-3.5-flash-lite',   // 18/12: o 2.5-flash foi aposentado e já era redirecionado para este
   MAX_SKILLS: 120,
   MAX_VISITS: 500,
   MAX_DEPTH: 7,

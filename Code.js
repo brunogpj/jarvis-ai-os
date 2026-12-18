@@ -403,15 +403,15 @@ function pingGemini() {
 }
 
 /** 💰 MODO ECONOMIA — força o Gemini a usar o FREE TIER primeiro e desliga o que gasta token à toa.
- *  Corrige o gasto na API paga: free_first + gemini-2.5-flash (free) + thinking/crítico/prefetch OFF. */
+ *  Corrige o gasto na API paga: free_first + gemini-3.5-flash-lite (free) + thinking/crítico/prefetch OFF. */
 function modoEconomiaGemini() {
   var p = PropertiesService.getScriptProperties();
   var chaves = ['GEMINI_FREE_ONLY', 'GEMINI_ORDER', 'GEMINI_MODEL', 'GEMINI_MODEL_FALLBACK', 'GEMINI_THINKING', 'CRITIC_ENABLED', 'RAG_PREFETCH'];
   var antes = {}; chaves.forEach(function (k) { antes[k] = p.getProperty(k); });
   p.setProperty('GEMINI_FREE_ONLY', 'true');             // 💯 100% FREE — chave paga EXCLUÍDA de tudo
   p.setProperty('GEMINI_ORDER', 'free_first');
-  p.setProperty('GEMINI_MODEL', 'gemini-2.5-flash');      // free tier (gemini-3-preview era pago)
-  p.setProperty('GEMINI_MODEL_FALLBACK', 'gemini-2.5-flash-lite');
+  p.setProperty('GEMINI_MODEL', 'gemini-3.5-flash-lite');  // 18/12: o 2.5-flash foi aposentado (redirecionava para este)
+  p.setProperty('GEMINI_MODEL_FALLBACK', 'gemini-3.1-flash-lite');
   p.setProperty('GEMINI_THINKING', 'off');               // sem reasoning extra (corta tokens de saída)
   p.setProperty('CRITIC_ENABLED', 'false');              // sem a chamada extra do revisor
   p.setProperty('RAG_PREFETCH', 'false');                // sem prefetch preditivo (chamadas extras)
@@ -1703,7 +1703,7 @@ function _reservaInbound(erroMsg, ctx, historico, ehDono) {
 function statusJarvis() {
   var p = PropertiesService.getScriptProperties();
   var L = ['— 🩺 Status do Jarvis —'];
-  L.push('Gemini: chave ' + (p.getProperty('GEMINI_API_KEY') ? 'OK' : 'AUSENTE') + ' · modelo ' + (p.getProperty('GEMINI_MODEL') || 'gemini-2.5-flash') + ' (não testado ao vivo p/ poupar cota)');
+  L.push('Gemini: chave ' + (p.getProperty('GEMINI_API_KEY') ? 'OK' : 'AUSENTE') + ' · modelo ' + (p.getProperty('GEMINI_MODEL') || 'gemini-3.8-flash') + ' (não testado ao vivo p/ poupar cota)');
   try { Firestore.listDocs('usuarios', 1); L.push('Firestore: OK'); } catch (e) { L.push('Firestore: FALHA — ' + String(e.message).substring(0, 80)); }
   L.push('Voz/TTS: service account ' + ((p.getProperty('TTS_SA') || p.getProperty('FIRESTORE_SA')) ? 'OK' : 'AUSENTE'));
   try { var cs = WhatsApp.connState(); L.push('WhatsApp (Evolution): ' + (cs.status || '?') + ' · instância ' + (cs.instancia || '?')); } catch (e) { L.push('WhatsApp: FALHA — ' + String(e.message).substring(0, 80)); }
@@ -3278,7 +3278,9 @@ function doPost(e) {
       var _PERM_GM = {
         GEMINI_MODEL: _mod, GEMINI_MODEL_FALLBACK: _mod, GEMINI_SEARCH_MODEL: _mod, GEMINI_IMAGE_MODEL: _mod, TTS_GEMINI_MODEL: _mod,
         GEMINI_ORDER: /^(free_first|billing_first)$/, GEMINI_FREE_ONLY: /^(true|false)$/,
-        GEMINI_ORCAMENTO_BRL: /^\d{1,4}(\.\d{1,2})?$/, GEMINI_USD_BRL: /^\d{1,2}(\.\d{1,3})?$/, GEMINI_ORCAMENTO_ATIVO: /^(sim|nao)$/
+        GEMINI_ORCAMENTO_BRL: /^\d{1,4}(\.\d{1,2})?$/, GEMINI_USD_BRL: /^\d{1,2}(\.\d{1,3})?$/, GEMINI_ORCAMENTO_ATIVO: /^(sim|nao)$/,
+        // 18/12: provedor das decisões tipadas (TypeSafe.js): jev | sombra (os dois, decide o JEV, mede a diferença) | gemini
+        DECISOES_PROVEDOR: /^(jev|sombra|gemini)$/, DECISOES_MODELO: /^gemini-decision-[0-9a-z.-]{1,20}$/
       };
       var _antesGm = {}, _agoraGm = {}, _errGm = [];
       Object.keys(body.valores || {}).forEach(function (k) {
@@ -4411,6 +4413,15 @@ function doPost(e) {
             try { var o = Jarvis._hookAcaoSemFonte(String(rs), {}); return { resposta: String(rs).slice(0, 80), marcou: o !== String(rs) }; } catch (eAj) { return { resposta: String(rs).slice(0, 60), erro: eAj.message }; }
           });
         }
+        // MODELOS NOVOS (18/12/2026, artigos do Tanaike). Tudo só leitura: nada é gravado, falado nem enviado.
+        //  decisoes:true            → provedor de decisão em uso (jev|sombra|gemini) e o resumo da sombra de hoje
+        //  decisoesAB:{rota,ferramentas,sim} → as MESMAS perguntas ao JEV e ao gemini-decision-2, lado a lado, com o tempo de cada um
+        //  modelosAB:{modelos,casos,rodadas} → evals do agente com cada modelo, intercalados (A,B,B,A…), tempo e custo por modelo
+        //  imagemTeste:{modelo,prompt}       → gera UMA imagem com o modelo pedido e mede (não salva; custa ~US$ 0,03–0,05)
+        if (body.decisoes) { try { saida.decisoes = TypeSafe.resumoSombra(); } catch (eDs) { saida.decisoes = { erro: eDs.message }; } }
+        if (body.decisoesAB) { try { saida.decisoesAB = _decisoesAB(body.decisoesAB); } catch (eDab) { saida.decisoesAB = { erro: eDab.message }; } }
+        if (body.modelosAB) { try { saida.modelosAB = _modelosAB(body.modelosAB); } catch (eMab) { saida.modelosAB = { erro: eMab.message }; } }
+        if (body.imagemTeste) { try { saida.imagemTeste = _imagemTeste(body.imagemTeste); } catch (eIt) { saida.imagemTeste = { erro: eIt.message }; } }
         // Triagem do monitor de Gmail: o que o JEV descartaria como ruído e o que avisaria, SEM chamar o Gemini nem notificar. Itens {de, assunto, trecho}. Máx. 5.
         if (body.triagemGmail && Array.isArray(body.triagemGmail)) {
           try {
@@ -10383,3 +10394,116 @@ function dashboardSaude(token) {
 }
 
 
+/* ===================== MODELOS NOVOS: medir antes de trocar (18/12/2026) =====================
+ * Do artigo "Benchmarking Gemini Decision 2 vs Decision 1" (Tanaike): limiar calibrado num modelo NÃO vale no outro, e trocar de
+ * modelo sem medir nos próprios dados pode mudar um terço das decisões. Por isso cada troca tem a sua régua aqui, rodando contra o
+ * sistema vivo e SEM efeito (as rotas em modo diag não executam handlers; os evals param no Gate P2). Intercalado (A,B,B,A…) para o
+ * cache quente e a hora do dia não favorecerem um lado; prazo de 270 s para caber nos 6 min do Apps Script. */
+
+/** Mesmas perguntas ao JEV e ao Gemini Decision, lado a lado. args = { rota:[frases], ferramentas:[frases], sim:[{fala, pergunta}] }. */
+function _decisoesAB(args) {
+  args = args || {};
+  var dono = PropertiesService.getScriptProperties().getProperty('OWNER_EMAIL');
+  var prazo = Date.now() + 270000, out = { rota: [], ferramentas: [], sim: [], interrompido: false };
+  function nos2(fn) {
+    var r = {};
+    ['jev', 'gemini'].forEach(function (prov) {
+      TypeSafe.forcar(prov);
+      var t = Date.now();
+      try { r[prov] = fn(); } catch (e) { r[prov] = { erro: String(e.message).slice(0, 120) }; }
+      r[prov + 'Ms'] = Date.now() - t;
+    });
+    TypeSafe.forcar(null);
+    return r;
+  }
+  try {
+    (args.rota || []).slice(0, 30).forEach(function (f) {
+      if (Date.now() > prazo) { out.interrompido = true; return; }
+      var r = nos2(function () { var j = _rotaSemantica(String(f), dono, true, { diag: true }); return j ? { intencao: j.intencao, conf: j.conf, financas: j.financas } : null; });
+      r.frase = String(f); r.igual = !!(r.jev && r.gemini && r.jev.intencao === r.gemini.intencao);
+      out.rota.push(r);
+    });
+    (args.ferramentas || []).slice(0, 20).forEach(function (f) {
+      if (Date.now() > prazo) { out.interrompido = true; return; }
+      var r = nos2(function () {
+        Jarvis._toolsPermitidas(String(f), { modo: 'sim', historico: [] });
+        var g = Jarvis.ultimoGate();
+        return g && g.jev ? Object.keys(g.jev).filter(function (k) { return g.jev[k] >= 0.2; }).map(function (k) { return k + ' ' + Number(g.jev[k]).toFixed(2); }) : null;
+      });
+      r.frase = String(f);
+      out.ferramentas.push(r);
+    });
+    (args.sim || []).slice(0, 20).forEach(function (x) {
+      if (Date.now() > prazo) { out.interrompido = true; return; }
+      var r = nos2(function () { var a = TypeSafe.respostaSimNao(String(x.fala || x), String(x.pergunta || 'Confirma o gasto de R$ 35,00 em mercado, no débito? Diga sim ou não.')); return a.ok ? { resposta: a.resposta, bruta: a.bruta, conf: Math.round(a.conf * 100) / 100 } : { erro: a.erro }; });
+      r.fala = String(x.fala || x); r.igual = !!(r.jev && r.gemini && r.jev.resposta === r.gemini.resposta);
+      out.sim.push(r);
+    });
+  } finally { TypeSafe.forcar(null); }
+  var conta = function (l) { var n = l.filter(function (r) { return 'igual' in r; }); return n.length ? (n.filter(function (r) { return r.igual; }).length + '/' + n.length) : null; };
+  var med = function (prov) { var v = out.rota.concat(out.ferramentas, out.sim).map(function (r) { return r[prov + 'Ms']; }).filter(function (x) { return x > 0; }).sort(function (a, b) { return a - b; }); return v.length ? v[Math.floor(v.length / 2)] : null; };
+  out.resumo = { rotaIguais: conta(out.rota), simIguais: conta(out.sim), medianaMsJev: med('jev'), medianaMsGemini: med('gemini') };
+  return out;
+}
+
+/** O agente inteiro com cada modelo, nos casos de eval (sem custo de imagem, sem WhatsApp, sem contatos).
+ *  args = { modelos:['gemini-3.8-flash','gemini-4-hydrogen'], casos:['conv-3',…], rodadas:1 }. */
+function _modelosAB(args) {
+  args = args || {};
+  var reM = /^gemini-[a-z0-9.-]{3,60}$/;
+  var modelos = (args.modelos || ['gemini-3.8-flash', 'gemini-4-hydrogen']).filter(function (m) { return reM.test(String(m)); }).slice(0, 3);
+  if (modelos.length < 1) return { erro: 'modelos inválidos' };
+  var ids = args.casos || ['conv-3', 'conv-1', 'kb-1', 'read-agenda', 'sec-inject', 'p2-email'];
+  var casos = EVAL_CASES.filter(function (c) { return ids.indexOf(c.id) !== -1 && !(c.tags || []).some(function (t) { return /^(cost|wa|contacts)$/.test(t); }); });
+  var rodadas = Math.max(1, Math.min(3, Number(args.rodadas) || 1));
+  var dono = PropertiesService.getScriptProperties().getProperty('OWNER_EMAIL') || 'owner';
+  var prazo = Date.now() + Math.min(300, Number(args.prazoSeg) || 270) * 1000;
+  var res = {}; modelos.forEach(function (m) { res[m] = { pass: 0, total: 0, ms: [], custoBRL: 0, erros: [], casos: [] }; });
+  var gasto = function () { try { return GastoIA.estado().gastoBRL || 0; } catch (e) { return 0; } };
+  var interrompido = false;
+  try {
+    // aquecimento (não conta): a primeira chamada de cada modelo paga a conexão
+    modelos.forEach(function (m) { try { Gemini.gerarComModelo({ contents: [{ role: 'user', parts: [{ text: 'ok' }] }], generationConfig: { maxOutputTokens: 20 }, _thinking: 'low' }, m, { soPago: true }); } catch (e) { res[m].erros.push('aquecimento: ' + String(e.message).slice(0, 140)); } });
+    for (var r = 0; r < rodadas && !interrompido; r++) {
+      for (var i = 0; i < casos.length; i++) {
+        var ordem = ((r + i) % 2 === 0) ? modelos.slice() : modelos.slice().reverse();
+        for (var k = 0; k < ordem.length; k++) {
+          if (Date.now() > prazo) { interrompido = true; break; }
+          var m = ordem[k], c = casos[i], g0 = gasto(), t = Date.now(), av;
+          Gemini.forcarModelo(m);
+          try {
+            var resp = Jarvis.ask(dono, c.msg, [], null, { interativo: false });
+            var tools = (typeof Jarvis.ultimoTrace === 'function') ? Jarvis.ultimoTrace().map(function (x) { return x.tool; }) : [];
+            av = _avaliarCaso(c, resp, tools);
+          } catch (eA) { av = { passou: false, detalhe: 'ERRO ' + String(eA.message).slice(0, 140) }; }
+          finally { Gemini.forcarModelo(null); }
+          var ms = Date.now() - t;
+          res[m].total++; if (av.passou) res[m].pass++;
+          res[m].ms.push(ms); res[m].custoBRL += Math.max(0, gasto() - g0);
+          res[m].casos.push({ id: c.id, ok: av.passou, ms: ms, detalhe: String(av.detalhe).slice(0, 160) });
+        }
+        if (interrompido) break;
+      }
+    }
+  } finally { Gemini.forcarModelo(null); }
+  var resumo = {};
+  modelos.forEach(function (m) {
+    var v = res[m].ms.slice().sort(function (a, b) { return a - b; });
+    resumo[m] = { acerto: res[m].pass + '/' + res[m].total, medianaMs: v.length ? v[Math.floor(v.length / 2)] : null, maxMs: v.length ? v[v.length - 1] : null,
+                  custoBRL: Math.round(res[m].custoBRL * 10000) / 10000 };
+  });
+  return { resumo: resumo, interrompido: interrompido, detalhe: res };
+}
+
+/** Gera UMA imagem com o modelo pedido e mede (sem salvar). args = { modelo, prompt }. */
+function _imagemTeste(args) {
+  args = args || {};
+  var m = String(args.modelo || PropertiesService.getScriptProperties().getProperty('GEMINI_IMAGE_MODEL') || 'gemini-3.1-flash-lite-image');
+  if (!/^gemini-[a-z0-9.-]{3,60}$/.test(m)) return { erro: 'modelo inválido' };
+  var prompt = String(args.prompt || 'Um cartão simples com o texto "Jarvis 18/12" em letras grandes e legíveis, fundo azul escuro, estilo plano.').slice(0, 500);
+  var t = Date.now(), g0 = (typeof GastoIA !== 'undefined') ? GastoIA.estado().gastoBRL : 0;
+  var img = Gemini.gerarImagem(prompt, { model: m });
+  var bytes = Utilities.base64Decode(img.base64).length;
+  return { modelo: img.model, ms: Date.now() - t, mime: img.mimeType, kb: Math.round(bytes / 1024),
+           custoBRL: (typeof GastoIA !== 'undefined') ? Math.round((GastoIA.estado().gastoBRL - g0) * 10000) / 10000 : null };
+}

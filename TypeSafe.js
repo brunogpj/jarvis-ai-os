@@ -25,12 +25,147 @@
 var TYPESAFE_URL = 'https://api.typesafe.ai/v1/systemone';
 var TYPESAFE_MODELO = 'jev-latest';
 
+// SEGUNDO PROVEDOR (18/12/2026): a Decisions API do Gemini (gemini-decision-2) faz a MESMA coisa que o JEV — noul, choice e score
+// com probabilidade calibrada e zero token de saída — por US$ 0,10/1M de entrada e ~160 ms. O artigo do Tanaike (Decision 2 vs 1)
+// mostrou que trocar de modelo de decisão muda a calibração: com o mesmo corte de 0,85 as escalações caíram de 54% para 34%, e na
+// auditoria grande só 63% das decisões coincidiram. Por isso a troca é em três tempos, pela Script Property DECISOES_PROVEDOR:
+//   jev    → só o JEV (padrão; comportamento de antes)
+//   sombra → JEV e Gemini em PARALELO (UrlFetchApp.fetchAll, sem somar latência); quem decide é o JEV; a diferença vai para o log
+//            (evento decisoes:sombra) e para o resumo do dia (DECISOES_SOMBRA). É assim que se mede antes de trocar.
+//   gemini → o Gemini decide; se ele falhar (rede, teto do mês, sem chave), cai no JEV. Os limiares do código foram calibrados no
+//            JEV: só ligar depois de medir na sombra.
+// Só a chave de FATURAMENTO vai ao Gemini aqui: o estado leva frases do dono, e a chave gratuita pode usar o conteúdo para treinar.
+var DECISOES_URL = 'https://generativelanguage.googleapis.com/v1beta/decisions';
+var DECISOES_MODELO = 'gemini-decision-2';
+
 var TypeSafe = (function () {
   'use strict';
 
   function _p(k) { try { return PropertiesService.getScriptProperties().getProperty(k); } catch (e) { return null; } }
   function _chave() { return String(_p('TYPESAFE_API_KEY') || '').trim(); }
-  function temChave() { return !!_chave(); }
+  function _chaveGemini() {
+    try { if (typeof GastoIA !== 'undefined' && GastoIA.esgotado()) return ''; } catch (e) {}
+    return String(_p('GEMINI_API_KEY') || '').trim();
+  }
+  var _forcado = null;   // diagnóstico A/B: força 'jev' ou 'gemini' nesta execução (ler_debug decisoesAB)
+  function forcar(prov) { _forcado = (prov === 'jev' || prov === 'gemini') ? prov : null; }
+  function provedor() {
+    if (_forcado) return _forcado;
+    var v = String(_p('DECISOES_PROVEDOR') || 'jev').toLowerCase();
+    return (v === 'gemini' || v === 'sombra') ? v : 'jev';
+  }
+  /** Há quem responda? JEV com chave, ou o Gemini quando o provedor é gemini. Quem chama usa isto como portão. */
+  function temChave() {
+    if (_chave()) return true;
+    return provedor() === 'gemini' && !!_chaveGemini();
+  }
+
+  // ---------- tradução JEV → Decisions API (PURA, testada em tests-local/decisoes-gemini.test.js) ----------
+  // JEV aceita critério de choice como objeto {what, not_for, examples}; o Gemini só aceita TEXTO por opção.
+  function _txtCriterio(v) {
+    if (v == null) return '';
+    if (typeof v === 'string') return v;
+    var partes = [];
+    if (v.what) partes.push(String(v.what));
+    if (v.not_for) partes.push('Não vale para: ' + v.not_for);
+    if (v.examples && v.examples.length) partes.push('Exemplos: ' + v.examples.map(function (x) { return '"' + x + '"'; }).join('; ') + '.');
+    return partes.join(' ').trim() || String(v);
+  }
+  function questoesGemini(questions) {
+    var out = {};
+    Object.keys(questions || {}).forEach(function (id) {
+      var q = questions[id] || {}, nq = { type: q.type, instructions: String(q.instructions || '') };
+      var c = q.criteria;
+      if (q.type === 'noul' && c && typeof c === 'object' && !Array.isArray(c)) {
+        // JEV: {true, false} → Gemini: {true_description, false_description}
+        var t = c.true != null ? c.true : c.true_description, f = c.false != null ? c.false : c.false_description;
+        if (t != null || f != null) nq.criteria = { true_description: _txtCriterio(t), false_description: _txtCriterio(f) };
+      } else if (q.type === 'choice' && c && typeof c === 'object') {
+        nq.criteria = {};
+        Object.keys(c).forEach(function (k) { nq.criteria[k] = _txtCriterio(c[k]); });
+      } else if (q.type === 'score' && Array.isArray(c)) {
+        nq.criteria = c.map(_txtCriterio);
+      }
+      out[String(id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64)] = nq;
+    });
+    return out;
+  }
+  function _semUrl(r) { var o = {}; for (var k in r) if (k !== 'url') o[k] = r[k]; return o; }
+  function _entradaGemini(state) { return typeof state === 'string' ? state : JSON.stringify(state); }
+
+  function _reqJev(json, chave) {
+    return { url: TYPESAFE_URL, method: 'post', contentType: 'application/json',
+             headers: { Authorization: 'Bearer ' + chave, Accept: 'application/json' }, payload: json, muteHttpExceptions: true };
+  }
+  function _reqGemini(state, questions, chave) {
+    var corpo = { model: String(_p('DECISOES_MODELO') || DECISOES_MODELO), input: _entradaGemini(state), questions: questoesGemini(questions) };
+    return { url: DECISOES_URL, method: 'post', contentType: 'application/json',
+             headers: { 'x-goog-api-key': chave }, payload: JSON.stringify(corpo), muteHttpExceptions: true };
+  }
+  /** Lê a resposta de um provedor no MESMO formato que o código já consome ({ok, answers, model, usage, ms}). */
+  function _ler(res, t0, prov) {
+    var code = res.getResponseCode(), txt = res.getContentText();
+    if (code < 200 || code >= 300) {
+      var msg = txt; try { var j = JSON.parse(txt); if (j.error) msg = j.error.message || JSON.stringify(j.error); } catch (e0) {}
+      return { ok: false, erro: prov + ' HTTP ' + code + ': ' + String(msg).substring(0, 200), http: code, ms: Date.now() - t0, provedor: prov };
+    }
+    var d; try { d = JSON.parse(txt); } catch (eJ) { return { ok: false, erro: prov + ': resposta não-JSON', ms: Date.now() - t0, provedor: prov }; }
+    if (prov === 'gemini') {
+      var modelo = String(_p('DECISOES_MODELO') || DECISOES_MODELO);
+      try { if (typeof GastoIA !== 'undefined') GastoIA.registrar(modelo, { promptTokenCount: (d.usage && d.usage.total_input_tokens) || 0 }, {}); } catch (eG) {}
+      return { ok: true, answers: d.answers || {}, model: modelo, usage: d.usage || null, ms: Date.now() - t0, provedor: 'gemini' };
+    }
+    return { ok: true, answers: d.answers || {}, model: d.model || null, usage: d.usage || null, ms: Date.now() - t0, provedor: 'jev' };
+  }
+
+  /** Compara as respostas dos dois provedores pergunta a pergunta. PURA. → {n, iguais, divergentes:[{id, jev, gemini}]}.
+   *  Igual = noul do mesmo lado de 0,5 e a menos de 0,25 de distância; choice com a mesma opção; score a menos de 0,5 nível. */
+  function comparar(aJ, aG) {
+    var out = { n: 0, iguais: 0, divergentes: [] };
+    Object.keys(aJ || {}).forEach(function (id) {
+      var j = aJ[id], g = (aG || {})[String(id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64)];
+      if (!j || !g) return;
+      out.n++;
+      var igual, vj, vg;
+      if (typeof j.noul === 'number' && typeof g.noul === 'number') {
+        vj = Math.round(j.noul * 100) / 100; vg = Math.round(g.noul * 100) / 100;
+        igual = ((j.noul >= 0.5) === (g.noul >= 0.5)) && Math.abs(j.noul - g.noul) < 0.25;
+      } else if (j.choice != null || g.choice != null) {
+        vj = j.choice + ' ' + Math.round(Number(j.confidence || 0) * 100) / 100; vg = g.choice + ' ' + Math.round(Number(g.confidence || 0) * 100) / 100;
+        igual = j.choice === g.choice;
+      } else if (typeof j.score === 'number' && typeof g.score === 'number') {
+        vj = Math.round(j.score * 100) / 100; vg = Math.round(g.score * 100) / 100;
+        igual = Math.abs(j.score - g.score) < 0.5;
+      } else { igual = true; }
+      if (igual) out.iguais++; else out.divergentes.push({ id: id, jev: vj, gemini: vg });
+    });
+    return out;
+  }
+
+  /** Soma a sombra do dia na property DECISOES_SOMBRA (sem lock: é estatística, perder uma soma não muda a leitura). */
+  function _anotarSombra(cmp, msJ, msG, erroG) {
+    try {
+      var dia = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');
+      var st = {}; try { st = JSON.parse(_p('DECISOES_SOMBRA') || '{}') || {}; } catch (e0) { st = {}; }
+      if (st.dia !== dia) st = { dia: dia, chamadas: 0, perguntas: 0, iguais: 0, falhasGemini: 0, msJev: 0, msGemini: 0, divergencias: [] };
+      st.chamadas++;
+      if (erroG) st.falhasGemini++;
+      else {
+        st.perguntas += cmp.n; st.iguais += cmp.iguais; st.msJev += msJ; st.msGemini += msG;
+        cmp.divergentes.slice(0, 3).forEach(function (d) { st.divergencias.unshift(d); });
+        st.divergencias = st.divergencias.slice(0, 15);
+      }
+      PropertiesService.getScriptProperties().setProperty('DECISOES_SOMBRA', JSON.stringify(st));
+    } catch (e) {}
+  }
+  function resumoSombra() {
+    var st = {}; try { st = JSON.parse(_p('DECISOES_SOMBRA') || '{}') || {}; } catch (e) {}
+    if (!st.dia) return { provedor: provedor(), sombra: null };
+    var ok = st.chamadas - st.falhasGemini;
+    return { provedor: provedor(), modelo: String(_p('DECISOES_MODELO') || DECISOES_MODELO), dia: st.dia, chamadas: st.chamadas, falhasGemini: st.falhasGemini,
+             perguntas: st.perguntas, concordancia: st.perguntas ? Math.round(st.iguais / st.perguntas * 1000) / 10 + '%' : null,
+             msMedioJev: ok ? Math.round(st.msJev / ok) : null, msMedioGemini: ok ? Math.round(st.msGemini / ok) : null, divergencias: st.divergencias };
+  }
 
   function _hash(s) {
     var h = 0; s = String(s);
@@ -48,7 +183,11 @@ var TypeSafe = (function () {
     opts = opts || {};
     var t0 = Date.now();
     var chave = _chave();
-    if (!chave) return { ok: false, erro: 'TYPESAFE_API_KEY ausente', ms: 0 };
+    var prov = provedor();
+    var chG = (prov === 'jev') ? '' : _chaveGemini();
+    if (prov === 'sombra' && !chave) prov = 'gemini';           // sem JEV, a sombra não tem com quem comparar
+    if (prov !== 'jev' && !chG) prov = 'jev';                   // sem chave paga (ou teto do mês): fica o JEV
+    if (prov === 'jev' && !chave) return { ok: false, erro: 'TYPESAFE_API_KEY ausente', ms: 0 };
     if (!questions || !Object.keys(questions).length) return { ok: false, erro: 'nenhuma pergunta', ms: 0 };
 
     var corpo = { state: state, model: String(opts.modelo || TYPESAFE_MODELO), questions: questions };
@@ -56,38 +195,43 @@ var TypeSafe = (function () {
 
     var ck = null;
     if (opts.cacheSeg > 0) {
-      ck = 'ts_' + _hash(json);
+      ck = 'ts_' + (prov === 'gemini' ? 'g_' : '') + _hash(json);
       try {
         var hit = CacheService.getScriptCache().get(ck);
         if (hit) { var c = JSON.parse(hit); c.cache = true; c.ms = Date.now() - t0; return c; }
       } catch (eC) { ck = null; }
     }
 
-    var res;
-    try {
-      res = UrlFetchApp.fetch(TYPESAFE_URL, {
-        method: 'post',
-        contentType: 'application/json',
-        headers: { Authorization: 'Bearer ' + chave, Accept: 'application/json' },
-        payload: json,
-        muteHttpExceptions: true
-      });
-    } catch (e) {
-      return { ok: false, erro: 'rede: ' + e.message, ms: Date.now() - t0 };
+    var out;
+    if (prov === 'gemini') {
+      try { out = _ler(UrlFetchApp.fetch(DECISOES_URL, _semUrl(_reqGemini(state, questions, chG))), t0, 'gemini'); }
+      catch (eG) { out = { ok: false, erro: 'gemini rede: ' + eG.message, ms: Date.now() - t0 }; }
+      // fail-open: o Gemini falhou → o JEV responde como sempre respondeu
+      if (!out.ok && chave) {
+        var erroG = out.erro;
+        try { out = _ler(UrlFetchApp.fetch(TYPESAFE_URL, _semUrl(_reqJev(json, chave))), t0, 'jev'); }
+        catch (eJ1) { return { ok: false, erro: 'rede: ' + eJ1.message, ms: Date.now() - t0 }; }
+        out.erroGemini = erroG;
+      }
+    } else if (prov === 'sombra') {
+      var rs;
+      try { rs = UrlFetchApp.fetchAll([_reqJev(json, chave), _reqGemini(state, questions, chG)]); }
+      catch (eS) { return { ok: false, erro: 'rede: ' + eS.message, ms: Date.now() - t0 }; }
+      out = _ler(rs[0], t0, 'jev');
+      var outG = _ler(rs[1], t0, 'gemini');
+      try {
+        var cmp = (out.ok && outG.ok) ? comparar(out.answers, outG.answers) : { n: 0, iguais: 0, divergentes: [] };
+        _anotarSombra(cmp, out.ms, outG.ms, outG.ok ? null : outG.erro);
+        if (typeof Jarvis !== 'undefined' && Jarvis.registrarEvento && (!outG.ok || cmp.divergentes.length)) {
+          Jarvis.registrarEvento({ tool: 'decisoes:sombra', ms: out.ms, ok: outG.ok,
+            resumo: outG.ok ? (cmp.divergentes.length + '/' + cmp.n + ' divergem: ' + cmp.divergentes.slice(0, 3).map(function (d) { return d.id + ' jev=' + d.jev + ' gem=' + d.gemini; }).join('; ')) : String(outG.erro).slice(0, 160) });
+        }
+      } catch (eCmp) {}
+    } else {
+      try { out = _ler(UrlFetchApp.fetch(TYPESAFE_URL, _semUrl(_reqJev(json, chave))), t0, 'jev'); }
+      catch (e) { return { ok: false, erro: 'rede: ' + e.message, ms: Date.now() - t0 }; }
     }
-
-    var code = res.getResponseCode();
-    var txt = res.getContentText();
-    if (code < 200 || code >= 300) {
-      return { ok: false, erro: 'HTTP ' + code + ': ' + String(txt).substring(0, 200), http: code, ms: Date.now() - t0 };
-    }
-    var dados;
-    try { dados = JSON.parse(txt); } catch (eJ) {
-      return { ok: false, erro: 'resposta não-JSON', ms: Date.now() - t0 };
-    }
-
-    var out = { ok: true, answers: dados.answers || {}, model: dados.model || null,
-                usage: dados.usage || null, ms: Date.now() - t0 };
+    if (!out.ok) return out;
     if (ck) { try { CacheService.getScriptCache().put(ck, JSON.stringify(out), Math.min(opts.cacheSeg, 21600)); } catch (eP) {} }
     return out;
   }
@@ -163,7 +307,8 @@ var TypeSafe = (function () {
     return a.choice;
   }
 
-  return { perguntar: perguntar, noul: noul, respostaSimNao: respostaSimNao, votoFeedback: votoFeedback, temChave: temChave, URL: TYPESAFE_URL };
+  return { perguntar: perguntar, noul: noul, respostaSimNao: respostaSimNao, votoFeedback: votoFeedback, temChave: temChave, URL: TYPESAFE_URL,
+           provedor: provedor, forcar: forcar, questoesGemini: questoesGemini, comparar: comparar, resumoSombra: resumoSombra };
 })();
 
 /** Configura a chave da API. A chave fica SÓ nas Script Properties, nunca no código.

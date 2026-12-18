@@ -308,7 +308,7 @@ var FileSearchDrive = (function () {
   }
 
   function _consultar(store, pergunta) {
-    var modelo = _p('GEMINI_MODEL') || 'gemini-2.5-flash', t0 = Date.now();
+    var modelo = _p('GEMINI_MODEL') || 'gemini-3.8-flash', t0 = Date.now();
     var r = _http('post', '/v1beta/models/' + modelo + ':generateContent', {
       systemInstruction: { parts: [{ text: _INSTRUCAO }] },
       contents: [{ role: 'user', parts: [{ text: pergunta.slice(0, 2000) }] }],

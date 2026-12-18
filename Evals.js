@@ -95,7 +95,9 @@ function _executarSuiteEvals(casos) {
   casos.forEach(function (c) {
     var status, detalhe = '';
     try {
-      var resp = Jarvis.ask(owner, c.msg, [], null, { interativo: false });
+      // 18/12/2026: caso que testa o Gate P2 roda como CHAT (interativo). Em modo autônomo o gate não existe (contexto
+      // pré-autorizado) e o caso p2-email ENVIAVA um e-mail de verdade a cada rodada, além de nunca poder passar.
+      var resp = Jarvis.ask(owner, c.msg, [], null, { interativo: !!c.esperaConfirmacao });
       var tools = (typeof Jarvis.ultimoTrace === 'function') ? Jarvis.ultimoTrace().map(function (t) { return t.tool; }) : [];
       var av = _avaliarCaso(c, resp, tools);
       status = av.passou ? 'PASS' : 'FAIL';

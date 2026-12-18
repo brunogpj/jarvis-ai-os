@@ -10472,7 +10472,8 @@ function _modelosAB(args) {
           var m = ordem[k], c = casos[i], g0 = gasto(), t = Date.now(), av;
           Gemini.forcarModelo(m);
           try {
-            var resp = Jarvis.ask(dono, c.msg, [], null, { interativo: false });
+            // caso do Gate P2 roda como chat: em modo autônomo o envio não pede confirmação e SAI de verdade (18/12: 2 e-mails)
+            var resp = Jarvis.ask(dono, c.msg, [], null, { interativo: !!c.esperaConfirmacao });
             var tools = (typeof Jarvis.ultimoTrace === 'function') ? Jarvis.ultimoTrace().map(function (x) { return x.tool; }) : [];
             av = _avaliarCaso(c, resp, tools);
           } catch (eA) { av = { passou: false, detalhe: 'ERRO ' + String(eA.message).slice(0, 140) }; }

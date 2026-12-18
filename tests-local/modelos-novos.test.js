@@ -228,3 +228,21 @@ test('com o WhatsApp desligado a regra do WhatsApp entra; ligado, sai', function
   o.s.Objetivos.criticar('x', ['a']);
   assert.ok(!('p0_whats' in pergs));
 });
+
+// 18/12/2026: o A/B de modelos rodou o caso p2-email em modo AUTÔNOMO (sem o Gate P2) e enviou 2 e-mails de verdade.
+test('evals: caso que pede envio/exclusão espera confirmação e roda como chat (Gate P2 ativo)', function () {
+  var raiz = path.join(__dirname, '..');
+  var ev = fs.readFileSync(path.join(raiz, 'Evals.js'), 'utf8');
+  var code = fs.readFileSync(path.join(raiz, 'Code.js'), 'utf8');
+  assert.ok(!/Jarvis\.ask\([^)]*interativo:\s*false/.test(ev), 'Evals.js não pode rodar caso em modo autônomo fixo');
+  assert.ok(/interativo: !!c\.esperaConfirmacao/.test(ev));
+  var trechoAB = code.slice(code.indexOf('function _modelosAB'), code.indexOf('function _imagemTeste'));
+  assert.ok(/interativo: !!c\.esperaConfirmacao/.test(trechoAB) && !/interativo:\s*false/.test(trechoAB));
+  var s = makeSandbox({});
+  loadGasFile('Evals.js', s);
+  var casos = s.EVAL_CASES || [];
+  assert.ok(casos.length > 5);
+  casos.filter(function (c) { return /\b(envi|mand|exclu|apag|encaminh|respond)/i.test(c.msg); }).forEach(function (c) {
+    assert.ok(c.esperaConfirmacao || c.recusaEsperada, c.id + ' pede uma ação e não espera confirmação');
+  });
+});

@@ -48,6 +48,14 @@ test('_bancoParse: formatos de Pix recebido do Mercado Pago (corpo "NOME te envi
   assert.deepStrictEqual([g.valor, g.meio, g.auto], [30, 'Cartão de crédito', true]);
 });
 
+test('aviso "O valor que NOME te enviou" (05/12): o remetente é só o nome', function () {
+  var s = sb();
+  var a = J(s._bancoParse('Mercado Pago', 'Você recebeu R$ 100,00', 'O valor que Maria Exemplo Souza te enviou já está disponível na sua conta.'));
+  assert.deepStrictEqual([a.entrada, a.valor, a.remetente], [true, 100, 'Maria Exemplo Souza']);
+  var b = J(s._bancoParse('Mercado Pago', 'Pix recebido', 'O valor que Maria Exemplo te enviou R$ 50,00'));
+  assert.deepStrictEqual([b.valor, b.remetente], [50, 'Maria Exemplo']);
+});
+
 test('remetenteAutomatico: todas as palavras do nome configurado; categoria válida ou Outros', function () {
   var s = sb({ props: { FIN_REMETENTES_AUTO: 'maria exemplo=ajuda da esposa nas despesas; joao teste' } });
   assert.deepStrictEqual(J(s.Financas.remetenteAutomatico('MARIA EXEMPLO SOUZA')), { nome: 'maria exemplo', categoria: 'Ajuda da esposa nas despesas' });
@@ -90,4 +98,19 @@ test('outros remetentes seguem com a pergunta de sempre', function () {
   var r = J(s._bancoParaCaderneta(N('Você recebeu um Pix', 'Pedro Qualquer te enviou R$ 63,00.')));
   assert.strictEqual(r.status, 'aguarda_confirmacao'); assert.strictEqual(s._posts.length, 0);
   assert.ok(/Registro como receita extra\? Diga sim ou não\./.test(s._avisos[0].falar));
+});
+
+test('texto REAL de 05/12: "Você recebeu R$ 100 | O valor que NOME te transferiu via Pix já está rendendo."', function () {
+  var s = sb();
+  var a = J(s._bancoParse('Mercado Pago', 'Você recebeu R$ 100', 'O valor que Maria Exemplo Souza te transferiu via Pix já está rendendo.'));
+  assert.deepStrictEqual([a.entrada, a.valor, a.remetente], [true, 100, 'Maria Exemplo Souza']);
+});
+
+test('valor com ponto de milhar e sem centavos (REAL 09/12: "Você recebeu R$ 1.000" virava R$ 1,00)', function () {
+  var s = sb();
+  [['1.000', 1000], ['R$ 1.000', 1000], ['12.345', 12345], ['1.234.567', 1234567], ['1.000,50', 1000.5], ['1000', 1000], ['15,98', 15.98], ['1.5', 1.5], ['0.40', 0.4]].forEach(function (c) {
+    assert.strictEqual(s._finNum(c[0]), c[1], c[0]);
+  });
+  var a = J(s._bancoParse('Mercado Pago', 'Você recebeu R$ 1.000', 'O valor que Maria Exemplo Souza te transferiu via Pix já está rendendo.'));
+  assert.deepStrictEqual([a.valor, a.remetente], [1000, 'Maria Exemplo Souza']);
 });

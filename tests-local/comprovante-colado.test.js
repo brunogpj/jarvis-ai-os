@@ -10,7 +10,9 @@ function sb(o) {
   var hoje = o.hoje || '2026-11-25';
   var hojeMs = Date.UTC(+hoje.slice(0, 4), +hoje.slice(5, 7) - 1, +hoje.slice(8, 10), 15);
   s.Utilities.formatDate = function (d, tz, p) {
-    var dd = new Date(hojeMs - Math.round((hojeMs - Math.min(d.getTime(), hojeMs)) / 86400000) * 86400000);
+    // dias para trás contados a partir do relógio REAL (o código usa Date.now()), aplicados sobre o "hoje" fixo do teste
+    var atras = Math.max(0, Math.round((Date.now() - d.getTime()) / 86400000));
+    var dd = new Date(hojeMs - atras * 86400000);
     var iso = dd.toISOString().slice(0, 10);
     return p === 'yyyy-MM-dd' ? iso : (p === 'd' ? String(+iso.slice(8)) : (p === 'H' ? '12' : iso));
   };
@@ -58,4 +60,14 @@ test('outros formatos: "R$ 19,98", data dd/mm/aaaa, crédito, sem forma de pagam
   assert.ok(/Foi no débito, no crédito ou no pix\?$/.test(r2.resp), r2.resp);
   var v = sb();
   assert.ok(/fora dos últimos 45 dias/.test(J(v.Financas.conversar('Comprovante de pagamento 01/06/2026 R$ 10,00 LOJA X Débito')).resp));
+});
+
+test('Pix enviado falado/escrito (o Mercado Pago não notifica Pix enviado): mandei/fiz/enviei um pix e transferi viram proposta de gasto', function () {
+  var casos = [['mandei um pix de 40 para o Joao', /R\$ 40,00 em Joao, no pix/], ['fiz um pix de 60 pro Pedro', /R\$ 60,00 em Pedro, no pix/],
+               ['enviei 28 reais no pix para o Paulo', /R\$ 28,00 em Paulo, no pix/], ['transferi 13 reais para o Paulo Henrique', /R\$ 13,00 em Paulo Henrique\. Foi no débito/]];
+  casos.forEach(function (c) { var r = J(sb().Financas.conversar(c[0])); assert.ok(c[1].test(r.resp), c[0] + ' => ' + r.resp); });
+  // transferência para as próprias contas não é gasto
+  ['transferi 500 para o mercado pago', 'mandei um pix de 200 pra mim no itau', 'fiz um pix de 100 para o cofrinho'].forEach(function (f) {
+    var r = sb().Financas.conversar(f); assert.ok(!r || !/Confirma o gasto/.test(r.resp || ''), f);
+  });
 });

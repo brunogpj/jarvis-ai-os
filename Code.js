@@ -6212,13 +6212,15 @@ function _bancoParse(app, titulo, texto) {
     // ENTRADA no Mercado Pago (10/11: um Pix recebido passou sem registro; o texto real do push não foi guardado). Além do "Você recebeu um Pix de R$ X de NOME"
     // (genérico, mais abaixo), aceita "NOME te enviou (um Pix de) R$ X" e "NOME enviou/transferiu R$ X para você", no corpo ou no título.
     var reEnv = /^(.+?)\s+(?:te enviou|te transferiu|enviou|transferiu)(?:\s+um\s+pix)?(?:\s+de)?\s+R\$\s*([\d.,]*\d)(?:\s+para\s+voc[eê])?\.?$/i;
+    // 05/12: o aviso real trouxe "O valor que NOME … te enviou" e o remetente virou "O Valor Que NOME…". Tira o começo da frase.
+    var _limpaRem = function (r) { return String(r || '').trim().replace(/^(?:o|um|seu)\s+(?:valor|pix|dinheiro|pagamento|dep[oó]sito)\s+(?:que|de)\s+/i, '').trim(); };
     m = x.match(reEnv) || t.match(reEnv);
-    if (m && !/^voc[eê]\b/i.test(m[1].trim())) return { entrada: true, origem: 'mp', valor: _finNum(m[2]), remetente: m[1].trim(), instituicao: '', auto: false };
+    if (m && !/^voc[eê]\b/i.test(m[1].trim())) return { entrada: true, origem: 'mp', valor: _finNum(m[2]), remetente: _limpaRem(m[1]), instituicao: '', auto: false };
     // Título "Você recebeu R$ X" / "Você recebeu um Pix de R$ X" e o NOME só no corpo ("De NOME" ou "NOME te enviou um Pix").
     m = t.match(/voc[eê] recebeu (?:um )?(?:pix|dinheiro|transfer[eê]ncia)?\s*(?:de )?R\$\s*([\d.,]*\d)\.?$/i);
     if (m) {
       var quem = (x.match(/^(?:de|enviado por)\s+(.+?)\.?$/i) || x.match(/^(.+?)\s+(?:te enviou|te transferiu|enviou|transferiu)\b/i) || [])[1];
-      if (quem && !/^voc[eê]\b/i.test(quem.trim())) return { entrada: true, origem: 'mp', valor: _finNum(m[1]), remetente: quem.trim(), instituicao: '', auto: false };
+      if (quem && !/^voc[eê]\b/i.test(quem.trim())) return { entrada: true, origem: 'mp', valor: _finNum(m[1]), remetente: _limpaRem(quem), instituicao: '', auto: false };
     }
     // PIX ENVIADO e PAGAMENTO DE CONTA (10/11: Cemig, Copasa e Implay pagos pelo saldo não entraram; o texto real não foi guardado). Saída do saldo da conta
     // = Pix/débito; conta com código de barras = Boleto. Registra sozinho; se for uma conta fixa da caderneta, _bancoParaCaderneta marca a conta como paga
@@ -6568,6 +6570,7 @@ function _finLer(limite) {
  * transferência, outro idioma), dá para reprocessar tudo com reprocessarFinanceiro().
  */
 var _FIN_CARTEIRAS = {
+  livre:      /saldo livre/i,   // 16/12/2026: carteira "Saldo Livre" (crédito livre, aceito em qualquer lugar)
   voucher:    /refei[çc][ãa]o|alimenta[çc][ãa]o|voucher/i,
   mobilidade: /mobilidade|combust[íi]vel|transporte|posto/i
 };
@@ -6593,8 +6596,15 @@ function _finParse(titulo, texto) {
   var mv = t.match(/R\$\s*([\d.]*\d(?:,\d{2})?)/i);
   var valor = mv ? _finNum(mv[1]) : null;
 
+  // A carteira NOMEADA ("na carteira Saldo Livre, no estabelecimento AUTO POSTO") vence a palavra do estabelecimento:
+  // 16/12 o "posto" da loja fez uma compra do Saldo Livre virar mobilidade.
   var carteira = null;
-  ['voucher', 'mobilidade'].forEach(function (k) {
+  var mc = t.match(/na carteira\s+([^,.;]{2,40})/i);
+  var alvo = mc ? mc[1] : t;
+  ['livre', 'voucher', 'mobilidade'].forEach(function (k) {
+    if (!carteira && _FIN_CARTEIRAS[k].test(alvo)) carteira = k;
+  });
+  if (!carteira && mc) ['livre', 'voucher', 'mobilidade'].forEach(function (k) {
     if (!carteira && _FIN_CARTEIRAS[k].test(t)) carteira = k;
   });
 
@@ -6654,10 +6664,10 @@ function consultarGastos(args) {
   });
   if (args.carteira) itens = itens.filter(function (i) { return i.d.carteira === args.carteira; });
 
-  var totalV = 0, totalM = 0, porEstab = {}, porDia = {};
+  var totalV = 0, totalM = 0, totalL = 0, porEstab = {}, porDia = {};
   itens.forEach(function (i) {
     var d = i.d, v = Number(d.valor) || 0;
-    if (d.carteira === 'mobilidade') totalM += v; else totalV += v;
+    if (d.carteira === 'mobilidade') totalM += v; else if (d.carteira === 'livre') totalL += v; else totalV += v;
     var e = d.estabelecimento || '(sem nome)';
     porEstab[e] = Math.round(((porEstab[e] || 0) + v) * 100) / 100;
     porDia[d.dia] = Math.round(((porDia[d.dia] || 0) + v) * 100) / 100;
@@ -6668,6 +6678,7 @@ function consultarGastos(args) {
   return { ok: true, dias: dias, compras: itens.length,
            gastoVoucher: Math.round(totalV * 100) / 100,
            gastoMobilidade: Math.round(totalM * 100) / 100,
+           gastoSaldoLivre: Math.round(totalL * 100) / 100,
            saldoAtual: { voucher: sd.voucher, mobilidade: sd.mobilidade },
            maioresEstabelecimentos: top, porDia: porDia,
            itens: itens.slice(0, 30).map(function (i) {
@@ -7121,6 +7132,8 @@ function _finNum(v) {
   var t = String(v === undefined || v === null ? '' : v).replace(/[^\d.,]/g, '');
   if (!t) return null;
   if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+  // 09/12: "Você recebeu R$ 1.000" (Mercado Pago, sem centavos) virava R$ 1,00. Ponto seguido de grupos de 3 dígitos é milhar.
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
   else t = t.replace(/,/g, '');
   var n = Number(t);
   return (isFinite(n) && n >= 0) ? n : null;

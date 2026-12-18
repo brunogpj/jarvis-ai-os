@@ -654,7 +654,7 @@ var Financas = (function () {
     return { ok: true, dados: dados };
   }
 
-  /** g = {chave, data, carteira:'voucher'|'mobilidade', valor, estabelecimento}. → {ok, criado} | {ok:false, erro, definitivo}. */
+  /** g = {chave, data, carteira:'voucher'|'mobilidade'|'livre', valor, estabelecimento}. → {ok, criado} | {ok:false, erro, definitivo}. */
   function registrarGastoSwile(g) {
     var r = _post('/api/jarvis/gasto-voucher', { chave: g.chave, data: g.data, carteira: g.carteira, valor: g.valor, estabelecimento: g.estabelecimento || '' });
     if (r.ok) return { ok: true, criado: r.dados.criado !== false };
@@ -670,7 +670,8 @@ var Financas = (function () {
   }
 
   var _MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-  var _CART = { voucher: { em: 'no voucher', o: 'o voucher', neg: 'negativo', nome: 'voucher' }, mobilidade: { em: 'na mobilidade', o: 'a mobilidade', neg: 'negativa', nome: 'mobilidade' } };
+  var _CART = { voucher: { em: 'no voucher', o: 'o voucher', neg: 'negativo', nome: 'voucher' }, mobilidade: { em: 'na mobilidade', o: 'a mobilidade', neg: 'negativa', nome: 'mobilidade' },
+               livre: { em: 'no saldo livre', o: 'o saldo livre', neg: 'negativo', nome: 'saldo livre' } };
 
   /** Frase do saldo do Swile, lida da caderneta (a fonte única). `carteira` = 'voucher' | 'mobilidade' | null (as duas). null se não deu. */
   function falarSaldoSwile(carteira) {
@@ -678,7 +679,12 @@ var Financas = (function () {
     var r = resumo();
     if (!r.ok || !r.dados || !r.dados.vouchers) return null;
     var mes = _MESES[Number(String(r.dados.mes).slice(5, 7)) - 1] || r.dados.mes;
-    var lista = r.dados.vouchers.filter(function (v) { return !carteira || v.carteira === carteira; });
+    var lista = r.dados.vouchers.filter(function (v) {
+      if (!_CART[v.carteira]) return false;
+      // Saldo Livre só aparece quando foi usado no mês (não é carga fixa: não cobra "falta recarga")
+      if (v.carteira === 'livre' && carteira !== 'livre' && !(Number(v.recebido) > 0) && !(Number(v.gasto) > 0)) return false;
+      return !carteira || v.carteira === carteira;
+    });
     if (!lista.length) return null;
     var partes = [], semRecarga = [];
     lista.forEach(function (v) {
@@ -955,12 +961,18 @@ var Financas = (function () {
     for (var i = 0; i < _MEIOS_FALADOS.length; i++) if (_MEIOS_FALADOS[i][0].test(s)) return { meio: _MEIOS_FALADOS[i][1], rotulo: _MEIOS_FALADOS[i][2], carteira: _MEIOS_FALADOS[i][3] };
     return null;
   }
-  var _PARADAS = /^(gastei|paguei|comprei|passei|reais?|real|r|hoje|ontem|um|uma|uns|umas|de|do|da|dos|das|no|na|nos|nas|em|com|para|pra|pro|o|a|os|as|e|que|eu|aqui|agora|cartao|credito|debito|pix|dinheiro|especie|boleto|voucher|vale|swile|mobilidade|alimentacao|refeicao|foram|foi|saiu|total|pelo|pela|via|por|ai)$/;
+  var _PARADAS = /^(gastei|paguei|comprei|passei|mandei|enviei|transferi|fiz|reais?|real|r|hoje|ontem|um|uma|uns|umas|de|do|da|dos|das|no|na|nos|nas|em|com|para|pra|pro|o|a|os|as|e|que|eu|aqui|agora|cartao|credito|debito|pix|dinheiro|especie|boleto|voucher|vale|swile|mobilidade|alimentacao|refeicao|foram|foi|saiu|total|pelo|pela|via|por|ai)$/;
 
   /** "gastei 35 reais no mercado no débito" → {valor, meio, rotulo, carteira, descricao, categoria, dias} | {erro} | null. */
   function interpretarGasto(msg) {
     var s = _norm(msg).replace(/[?]/g, '');
-    if (!/\b(gastei|paguei|comprei)\b/.test(s)) return null;
+    // 05/12: o Mercado Pago NÃO notifica Pix enviado (124 notificações lidas no ler_debug, nenhuma dos 6 Pix de 01–05/12), então o
+    // jeito de lançar é falar/escrever. "mandei/enviei/fiz/passei um pix" e "transferi" também valem, com confirmação. Transferência
+    // para as próprias contas/cofrinho não é gasto.
+    var pixVerbo = /\b(mandei|enviei|fiz|passei)\b/.test(s) && /\bpix\b/.test(s);
+    var transferi = /\btransferi\b/.test(s);
+    if (!/\b(gastei|paguei|comprei)\b/.test(s) && !pixVerbo && !transferi) return null;
+    if ((pixVerbo || transferi) && /\b(para mim|pra mim|minha conta|minhas contas|cofrinho|itau|bradesco|mercado ?pago|nubank|poupanca|investimento)\b/.test(s)) return null;
     if (/\b(quanto|qual|quais|quando|onde|quantos)\b/.test(s)) return null;
     // contas fixas e fatura têm a previsão própria na caderneta: lançar como gasto avulso contaria duas vezes
     if (/\b(fatura|parcela|aluguel|financiamento|condominio|iptu|ipva|luz|energia|agua|internet|telefone|plano de saude|dizimo)\b/.test(s)) return null;

@@ -19,8 +19,17 @@ function sb(props) {
 }
 var enviado = function (s) { return s._corpo.contents[0].parts[0].text; };
 
-test('Gemini TTS: o estilo vai num perfil antes da transcrição e a fala começa na saudação (nunca "Leia em voz alta em …")', function () {
-  var s = sb();
+test('Gemini TTS (18/12): por padrão vai SÓ o texto — o modelo lite passou a falar o cabeçalho "Perfil de áudio… estilo…"', function () {
+  var s = sb({ TTS_STYLE: 'caloroso' });
+  s.Voz.sintetizarGemini('Bom dia, Bruno.', { estilo: 'caloroso, simpático e acolhedor' });
+  assert.strictEqual(enviado(s), 'Bom dia, Bruno.');
+  s.Voz.sintetizarGemini('Você bate o ponto em 31 minutos.');
+  assert.strictEqual(enviado(s), 'Você bate o ponto em 31 minutos.');
+  assert.doesNotMatch(enviado(s), /PERFIL|Estilo|Idioma/i);
+});
+
+test('Gemini TTS com TTS_PERFIL=sim: o estilo vai num perfil antes da transcrição (nunca "Leia em voz alta em …")', function () {
+  var s = sb({ TTS_PERFIL: 'sim' });
   var r = s.Voz.sintetizarGemini('Bom dia, Bruno. Em Belo Horizonte, o dia pede atenção com o tempo.', { estilo: 'caloroso, simpático e acolhedor' });
   assert.strictEqual(r.status, 'success');
   var txt = enviado(s);
@@ -28,13 +37,13 @@ test('Gemini TTS: o estilo vai num perfil antes da transcrição e a fala começ
   assert.match(txt, /^# PERFIL DE ÁUDIO\nIdioma: português do Brasil \(pt-BR\), sotaque brasileiro\.\nEstilo: caloroso, simpático e acolhedor\.\n\n## TRANSCRIÇÃO\nBom dia, Bruno\./);
 });
 
-test('Gemini TTS: sem estilo manda só o idioma e o texto (idioma sempre vai, 09/11); ponto final do estilo não duplica; TTS_STYLE da propriedade é usado', function () {
-  var s = sb();
+test('Gemini TTS com TTS_PERFIL=sim: sem estilo manda só o idioma e o texto; ponto final do estilo não duplica; TTS_STYLE da propriedade é usado', function () {
+  var s = sb({ TTS_PERFIL: 'sim' });
   s.Voz.sintetizarGemini('Bom dia, Bruno.', { estilo: '' });
   assert.strictEqual(enviado(s), '# PERFIL DE ÁUDIO' + String.fromCharCode(10) + 'Idioma: português do Brasil (pt-BR), sotaque brasileiro.' + String.fromCharCode(10, 10) + '## TRANSCRIÇÃO' + String.fromCharCode(10) + 'Bom dia, Bruno.');
   s.Voz.sintetizarGemini('Oi.', { estilo: 'tom calmo.  ' });
   assert.match(enviado(s), /Estilo: tom calmo\.\n\n## TRANSCRIÇÃO\nOi\./);
-  var p = sb({ TTS_STYLE: 'animado' });
+  var p = sb({ TTS_STYLE: 'animado', TTS_PERFIL: 'sim' });
   p.Voz.sintetizarGemini('Oi.');
   assert.match(enviado(p), /Estilo: animado\./);
 });

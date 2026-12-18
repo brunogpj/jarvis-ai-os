@@ -358,6 +358,12 @@ var Voz = (function () {
    *   [tag] → não fala, mas o tom é inconstante; systemInstruction → HTTP 400 neste modelo; perfil + transcrição → não fala E o tom obedece (sério→sério, caloroso→caloroso).
    *   Sem estilo a voz Iapetus já soa séria. */
   function _promptTts(estilo, conteudo) {
+    // 18/12/2026: o gemini-3.8-flash-lite-tts passou a FALAR o cabeçalho inteiro ("Perfil de áudio, idioma
+    // português do Brasil… estilo caloroso…") em 9 de 9 sínteses medidas com ttsEco (transcrição do áudio).
+    // Tag entre colchetes e instrução entre aspas também foram faladas; systemInstruction dá HTTP 400. Só o
+    // texto puro saiu limpo (e em português nas frases medidas). Padrão: texto puro, voz neutra-simpática da
+    // Iapetus. TTS_PERFIL=sim volta ao cabeçalho (para testar um modelo novo com ttsEco antes).
+    if (String(_p('TTS_PERFIL') || 'nao').toLowerCase() !== 'sim') return conteudo;
     var e = String(estilo || '').replace(/[\s.]+$/, '').trim();
     // O idioma vai SEMPRE: o modelo lite adivinha a língua pelo texto e, em frase curta ou cheia de nome próprio/sigla (versículo da Bíblia, "ARC"),
     // pode falar em outra língua (09/11). A linha não é falada (provado com ttsEco, transcrevendo o áudio).

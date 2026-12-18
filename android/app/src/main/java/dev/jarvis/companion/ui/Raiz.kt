@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,11 +53,15 @@ fun JarvisApp(estado: EstadoApp) {
         containerColor = Paleta.Fundo,
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 18/12/2026: fundo e linha de base no cabeçalho — a conversa rolava por baixo dele sem separação, com o texto cortado na borda.
+            Row(Modifier.fillMaxWidth().background(Paleta.Fundo)
+                .drawBehind { drawLine(Paleta.Divisor, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx()) }
+                .statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 Orbe(40.dp)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text("Jarvis", style = MaterialTheme.typography.titleLarge, color = Paleta.Texto)
-                    Text("${Build.MODEL} · v${BuildConfigVersao.NOME.substringBefore("-")}", style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
+                    Text("Assistente pessoal · v${BuildConfigVersao.NOME.substringBefore("-")}", style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
                 }
                 SeloChip(if (ok) "Conectado" else if (!pareado) "Sem pareamento" else "Atenção", ok)
             }

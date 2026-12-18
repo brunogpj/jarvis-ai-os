@@ -3,6 +3,7 @@ package dev.jarvis.companion.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Spacer
@@ -80,8 +81,11 @@ fun DashboardTela(estado: EstadoApp, modifier: Modifier = Modifier) {
             if (d != null) {
                 val nEv = d.optJSONArray("eventos")?.length() ?: 0; val nTa = d.optJSONArray("tarefas")?.length() ?: 0
                 val turno = d.optString("turno")
-                val resumo = (if (nEv == 0) "agenda livre" else "$nEv eventos") + " · " + (if (nTa == 0) "sem tarefas" else "$nTa tarefas") +
-                    (if (d.isNull("emailsNaoLidos")) "" else " · ${d.optInt("emailsNaoLidos")} e-mails")
+                // 18/12/2026: plural certo ("1 e-mails" aparecia no painel).
+                val nEm = if (d.isNull("emailsNaoLidos")) -1 else d.optInt("emailsNaoLidos")
+                val resumo = (if (nEv == 0) "agenda livre" else if (nEv == 1) "1 evento" else "$nEv eventos") + " · " +
+                    (if (nTa == 0) "sem tarefas" else if (nTa == 1) "1 tarefa" else "$nTa tarefas") +
+                    (if (nEm < 0) "" else if (nEm == 0) " · caixa em dia" else if (nEm == 1) " · 1 e-mail" else " · $nEm e-mails")
                 Text((if (turno == "manha") "Turno da manhã · " else if (turno == "tarde") "Turno da tarde · " else "") + resumo,
                     style = MaterialTheme.typography.bodyMedium, color = Paleta.Secundario, modifier = Modifier.padding(top = 4.dp))
             }
@@ -106,8 +110,19 @@ fun DashboardTela(estado: EstadoApp, modifier: Modifier = Modifier) {
                     LinhaInfo("A pagar", brl(f.optDouble("aPagar")) + " · ${f.optInt("nPendentes")} contas")
                     if (!f.isNull("investido")) LinhaInfo("Investido", brl(f.optDouble("investido")))
                     if (!f.isNull("reservaMeses")) LinhaInfo("Reserva", String.format(ptBR, "%.1f meses", f.optDouble("reservaMeses")))
+                    // 18/12/2026: três blocos em vez de "R$ 0,00 · R$ 564,04 · R$ 3.016,36" numa linha que quebrava no meio.
                     f.optJSONObject("gastos")?.let { g ->
-                        LinhaInfo("Gastos hoje · semana · mês", listOf("hoje", "semana", "mes").joinToString(" · ") { if (g.isNull(it)) "—" else brl(g.optDouble(it)) })
+                        Subtitulo("Gastos")
+                        Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("hoje" to "Hoje", "semana" to "7 dias", "mes" to "Mês").forEach { (k, rot) ->
+                                Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                    .background(Paleta.CartaoAlto).padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Text(rot.uppercase(), style = MaterialTheme.typography.labelSmall, color = Paleta.Secundario)
+                                    Text(if (g.isNull(k)) "—" else brl(g.optDouble(k)), style = MaterialTheme.typography.titleSmall, color = Paleta.Texto,
+                                        maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
                     }
                     val venc = f.optJSONArray("vencimentos").itens()
                     if (venc.isNotEmpty()) {
@@ -129,7 +144,11 @@ fun DashboardTela(estado: EstadoApp, modifier: Modifier = Modifier) {
                     if (i > 0) Divisor()
                     Column(Modifier.padding(vertical = 8.dp)) {
                         Text(o.optString("app") + " · " + fmt.format(Date(o.optLong("em"))), style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
-                        Text((o.optString("titulo") + " " + o.optString("texto")).trim(), style = MaterialTheme.typography.bodyMedium, color = Paleta.Texto)
+                        // 18/12/2026: título em destaque e texto embaixo, com reticências (antes "Ponto registrado Abertura do app…" grudados e cortados no meio da palavra)
+                        if (o.optString("titulo").isNotBlank()) Text(o.optString("titulo"), style = MaterialTheme.typography.titleSmall, color = Paleta.Texto,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (o.optString("texto").isNotBlank()) Text(o.optString("texto"), style = MaterialTheme.typography.bodyMedium, color = Paleta.Texto2,
+                            maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Text("🔊 ouvir", style = MaterialTheme.typography.bodySmall, color = Paleta.Destaque,
                             modifier = Modifier.padding(top = 2.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
                                 .clickable { dev.jarvis.companion.UltimaFala.repetir(ctx, listOf("Notificação do " + o.optString("app") + ".", o.optString("titulo"), o.optString("texto")).filter { it.isNotBlank() }.joinToString(" ")) }
@@ -156,7 +175,7 @@ fun DashboardTela(estado: EstadoApp, modifier: Modifier = Modifier) {
             }
 
             Cartao("Comunicação") {
-                Text("WhatsApp desligado · e-mails não lidos: " + (if (d.isNull("emailsNaoLidos")) "—" else d.optInt("emailsNaoLidos").toString()),
+                Text("E-mails não lidos: " + (if (d.isNull("emailsNaoLidos")) "—" else d.optInt("emailsNaoLidos").toString()),
                     style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario, modifier = Modifier.padding(bottom = 4.dp))
                 d.optJSONArray("emails").itens().forEachIndexed { i, o ->
                     if (i > 0) Divisor()

@@ -163,7 +163,7 @@ fun ChatTela(modifier: Modifier = Modifier) {
                 Pilula("Marcar todos", onClick = { marcadas = msgs.map { it.chave }.toSet() })
                 Pilula("🗑 Apagar tudo", onClick = { confirmaTudo = true })
             } else {
-                if (UltimaFala.existe(ctx)) Pilula("🔊 Última fala", onClick = { UltimaFala.repetir(ctx) }, destaque = true)
+                if (UltimaFala.existe(ctx)) Pilula("🔊 Última fala", onClick = { UltimaFala.repetir(ctx) })   // 18/12: sem destaque — o botão de enviar é a ação principal da tela
                 if (msgs.isNotEmpty()) Pilula("🗑 Apagar", onClick = { selecionando = true })
                 atalhos.forEachIndexed { i, f -> Pilula(f, onClick = { perguntarFalando(ctx, f) }, onLongClick = { editando = i }) }
             }

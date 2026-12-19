@@ -111,3 +111,15 @@ test('webrtc só abre canal para interação criada pelo iniciar e com oferta SD
   assert.match(r.corpo, /answer_sdp/);
   assert.ok(urls.some(u => /v1_InteracaoDeTeste123:webrtc$/.test(u)));
 });
+
+test('Live premium enxuto (19/12): poucas ferramentas, respostas curtas, 1 min sem fala e 10 min por dia', () => {
+  const { sb } = carregar({ fetch: (url) => /auth_tokens$/.test(url) ? { body: { auth_token: 'auth_tokens/' + 'a'.repeat(64) } } : { body: { id: 'v1_InteracaoDeTeste123' } } });
+  const nomes = sb.Live.ferramentas().map(x => x.name).filter(Boolean);
+  ['lerBiblia', 'consultarSaldoSwile', 'buscarConhecimento', 'lembrarDeConversas'].forEach(n => assert.ok(nomes.indexOf(n) === -1, n));
+  assert.match(sb.Live.instrucoes('Dono'), /no máximo duas frases/);
+  const r = sb.Live.iniciar({});
+  assert.strictEqual(r.ociosoSeg, 60);
+  assert.strictEqual(r.limiteSeg, 600);
+  const uso = JSON.stringify({ dia: '2026-12-18', seg: 600, n: 2 });
+  assert.match(carregar({ props: { LIVE_USO: uso }, fetch: () => { throw new Error('rede'); } }).sb.Live.iniciar({}).erro, /10 minutos/);
+});

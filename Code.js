@@ -3322,7 +3322,9 @@ function doPost(e) {
         GEMINI_ORDER: /^(free_first|billing_first)$/, GEMINI_FREE_ONLY: /^(true|false)$/,
         GEMINI_ORCAMENTO_BRL: /^\d{1,4}(\.\d{1,2})?$/, GEMINI_USD_BRL: /^\d{1,2}(\.\d{1,3})?$/, GEMINI_ORCAMENTO_ATIVO: /^(sim|nao)$/,
         // 18/12: provedor das decisões tipadas (TypeSafe.js): jev | sombra (os dois, decide o JEV, mede a diferença) | gemini
-        DECISOES_PROVEDOR: /^(jev|sombra|gemini)$/, DECISOES_MODELO: /^gemini-decision-[0-9a-z.-]{1,20}$/
+        DECISOES_PROVEDOR: /^(jev|sombra|gemini)$/, DECISOES_MODELO: /^gemini-decision-[0-9a-z.-]{1,20}$/,
+        // 19/12: Ao vivo. ECO_MODELO = agente do modo econômico; LIVE_* = limites do Live premium (minutos e segundos sem fala).
+        ECO_MODELO: _mod, LIVE_MAX_MIN_DIA: /^\d{1,3}$/, LIVE_MAX_MIN_SESSAO: /^\d{1,3}$/, LIVE_OCIOSO_SEG: /^\d{2,3}$/, LIVE_ATIVO: /^(sim|nao)$/
       };
       var _antesGm = {}, _agoraGm = {}, _errGm = [];
       Object.keys(body.valores || {}).forEach(function (k) {
@@ -3567,6 +3569,11 @@ function doPost(e) {
           var _mqA = Midia.interpretar(String(body.message || ''));
           if (_mqA) return ContentService.createTextOutput('§MIDIA§' + JSON.stringify(Midia.dados(_mqA))).setMimeType(ContentService.MimeType.TEXT);
         } catch (eMqA) {}
+      }
+      // MODO ECONÔMICO DO AO VIVO (19/12): o app ouve e fala com o próprio celular (grátis) e manda cada frase para cá. A cadeia da voz
+      // é a de sempre (as rotas fixas não chamam modelo nenhum); só o último passo, o agente, prefere um modelo mais barato.
+      if (body.economico === true) {
+        try { if (typeof Gemini !== 'undefined' && Gemini.preferirModelo) Gemini.preferirModelo(_spCv.getProperty('ECO_MODELO') || 'gemini-3.5-flash-lite'); } catch (eEco) {}
       }
       body.action = "voice_command";
       body.token = _spCv.getProperty('VOICE_API_TOKEN');

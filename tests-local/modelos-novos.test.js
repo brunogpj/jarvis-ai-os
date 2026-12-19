@@ -168,6 +168,22 @@ test('modelo forçado (A/B) usa só aquele modelo, sem a reserva', function () {
   s.Gemini.forcarModelo(null);
 });
 
+test('modo econômico: o modelo preferido vem primeiro e os de sempre ficam de reserva', function () {
+  var urls = [];
+  var s = makeSandbox({ props: { GEMINI_API_KEY: 'g', GEMINI_ORDER: 'billing_first', GEMINI_MODEL: 'gemini-3.8-flash', GEMINI_MODEL_FALLBACK: 'gemini-3.6-flash' },
+    fetch: function (url) { urls.push(url); return { code: 503, body: { error: { message: 'x' } } }; } });
+  s.GastoIA = { esgotado: function () { return false; }, registrar: function () {} };
+  loadGasFile('Gemini.js', s);
+  s.Gemini.preferirModelo('gemini-3.5-flash-lite');
+  assert.throws(function () { s.Gemini.gerar({ contents: [] }); });
+  assert.ok(/gemini-3\.5-flash-lite/.test(urls[0]), urls[0]);
+  assert.ok(urls.some(function (u) { return /gemini-3\.8-flash:/.test(u); }), 'a reserva continua');
+  s.Gemini.preferirModelo('nome inválido');
+  urls.length = 0;
+  assert.throws(function () { s.Gemini.gerar({ contents: [] }); });
+  assert.ok(/gemini-3\.8-flash:/.test(urls[0]), 'nome inválido é ignorado');
+});
+
 test('tipo da imagem vem do conteúdo: JPEG rotulado como PNG volta image/jpeg', function () {
   var s = makeSandbox({});
   loadGasFile('Gemini.js', s);

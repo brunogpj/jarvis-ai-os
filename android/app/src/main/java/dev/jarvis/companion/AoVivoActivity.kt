@@ -11,6 +11,13 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.media.AudioAttributes
+import java.util.Locale
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -39,6 +46,13 @@ class AoVivoActivity : ComponentActivity() {
     private var alto: Boolean = false
     private var paginaPronta = false
     private var escolhaArquivo: ValueCallback<Array<Uri>>? = null
+
+    // MODO ECONÔMICO (19/12): ouvir e falar com o próprio celular (grátis); cada frase vai ao Jarvis por android_conversa.
+    private var reconhecedor: SpeechRecognizer? = null
+    private var ouvirId: String? = null
+    private var tts: TextToSpeech? = null
+    private var ttsPronto = false
+    private var falarId: String? = null
 
     companion object {
         /** O que chegou pelo Compartilhar (CompartilharAoVivoActivity) e ainda não foi entregue à página. Só o próprio app escreve aqui. */
@@ -196,9 +210,110 @@ class AoVivoActivity : ComponentActivity() {
 
     override fun onDestroy() {
         alternarAltoFalante(false)
+        try { reconhecedor?.destroy() } catch (_: Exception) {}
+        try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
         try { web.evaluateJavascript("window.lvSair && window.lvSair()", null) } catch (_: Exception) {}
         web.destroy()
         super.onDestroy()
+    }
+
+    private fun responderJs(id: String, resp: JSONObject) {
+        runOnUiThread { if (!isDestroyed) web.evaluateJavascript("window.__nativo(${JSONObject.quote(id)}, ${JSONObject.quote(resp.toString())})", null) }
+    }
+    private fun js(codigo: String) { runOnUiThread { if (!isDestroyed) web.evaluateJavascript(codigo, null) } }
+
+    /** Uma frase pelo reconhecedor do Android. Parciais e volume vão para a página (lvParcial, lvNivel); o fim responde a op. */
+    private fun ecoOuvir(id: String) {
+        pararOuvir(null)
+        if (!tem(Manifest.permission.RECORD_AUDIO)) { pedirPermissoes.launch(arrayOf(Manifest.permission.RECORD_AUDIO)); responderJs(id, JSONObject().put("erro", "o microfone não foi liberado para o app")); return }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { responderJs(id, JSONObject().put("erro", "o celular não tem serviço de reconhecimento de voz")); return }
+        ouvirId = id
+        val r = SpeechRecognizer.createSpeechRecognizer(this)
+        reconhecedor = r
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) { js("window.lvNivel && window.lvNivel(${((rmsdB + 2f) / 12f).coerceIn(0f, 1f)})") }
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(b: Bundle?) {
+                val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
+                js("window.lvParcial && window.lvParcial(${JSONObject.quote(t)})")
+            }
+            override fun onResults(b: Bundle?) {
+                val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                terminarOuvir(JSONObject().put("texto", t))
+            }
+            override fun onError(error: Int) {
+                val nada = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                terminarOuvir(if (nada) JSONObject().put("texto", "").put("nada", true) else JSONObject().put("erro", "reconhecimento falhou (código $error)"))
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+        try { r.startListening(i) } catch (e: Exception) { terminarOuvir(JSONObject().put("erro", "não consegui ligar o microfone")) }
+    }
+
+    private fun terminarOuvir(resp: JSONObject) {
+        val id = ouvirId ?: return
+        ouvirId = null
+        try { reconhecedor?.destroy() } catch (_: Exception) {}
+        reconhecedor = null
+        responderJs(id, resp)
+    }
+
+    private fun pararOuvir(id: String?) {
+        terminarOuvir(JSONObject().put("texto", "").put("parado", true))
+        id?.let { responderJs(it, JSONObject().put("ok", true)) }
+    }
+
+    /** Fala pela voz do celular (a mesma do app) e só responde quando a fala acaba ou é interrompida. */
+    private fun ecoFalar(id: String, texto: String) {
+        calar(null)
+        falarId = id
+        val falar = {
+            val t = tts!!
+            t.speak(texto.take(3500), TextToSpeech.QUEUE_FLUSH, null, id)
+        }
+        if (tts != null && ttsPronto) { falar(); return }
+        tts = TextToSpeech(this) { status ->
+            runOnUiThread {
+                if (status != TextToSpeech.SUCCESS) { val f = falarId; falarId = null; if (f != null) responderJs(f, JSONObject().put("erro", "a voz do celular não iniciou")); return@runOnUiThread }
+                val t = tts ?: return@runOnUiThread
+                ttsPronto = true
+                t.language = Locale("pt", "BR")
+                ajustarVozCelular(this, t)
+                t.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(u: String?) {}
+                    override fun onDone(u: String?) { fimFala(u, JSONObject().put("ok", true)) }
+                    override fun onStop(u: String?, interrupted: Boolean) { fimFala(u, JSONObject().put("ok", true).put("interrompido", true)) }
+                    @Deprecated("API antiga") override fun onError(u: String?) { fimFala(u, JSONObject().put("erro", "erro na voz do celular")) }
+                })
+                if (falarId == id) falar()
+            }
+        }
+    }
+
+    private fun fimFala(u: String?, resp: JSONObject) {
+        runOnUiThread {
+            val f = falarId ?: return@runOnUiThread
+            if (u != null && u != f) return@runOnUiThread
+            falarId = null
+            responderJs(f, resp)
+        }
+    }
+
+    private fun calar(id: String?) {
+        val f = falarId
+        falarId = null
+        try { tts?.stop() } catch (_: Exception) {}
+        if (f != null) responderJs(f, JSONObject().put("ok", true).put("interrompido", true))
+        id?.let { responderJs(it, JSONObject().put("ok", true)) }
     }
 
     inner class Ponte {
@@ -216,6 +331,25 @@ class AoVivoActivity : ComponentActivity() {
                 return
             }
             if (op == "http") { Thread { val resp = http(json); runOnUiThread { if (!isDestroyed) web.evaluateJavascript("window.__nativo(${JSONObject.quote(id)}, ${JSONObject.quote(resp)})", null) } }.start(); return }
+            val dados = try { JSONObject(json) } catch (_: Exception) { JSONObject() }
+            when (op) {
+                "eco_ouvir" -> { runOnUiThread { ecoOuvir(id) }; return }
+                "eco_parar" -> { runOnUiThread { pararOuvir(id) }; return }
+                "eco_falar" -> { val t = dados.optString("texto"); runOnUiThread { ecoFalar(id, t) }; return }
+                "eco_calar" -> { runOnUiThread { calar(id) }; return }
+                "eco_perguntar" -> {
+                    val frase = dados.optString("texto").trim().take(4000)
+                    Thread {
+                        val rid = System.currentTimeMillis().toString()
+                        val r = Conversa.perguntarR(applicationContext, frase, rid, economico = true)
+                        if (dados.optBoolean("historico", true)) { Historico.add(applicationContext, true, frase); Historico.add(applicationContext, false, r.texto) }
+                        if (r.real) UltimaFala.registrar(applicationContext, r.texto, null)
+                        Config.evento(applicationContext, "ao vivo (econômico): " + if (r.real) "resposta de ${r.texto.length} caracteres" else "falhou")
+                        responderJs(id, JSONObject().put("texto", r.texto).put("real", r.real))
+                    }.start()
+                    return
+                }
+            }
             if (op !in setOf("iniciar", "ferramenta", "fim")) return
             Thread {
                 val corpo = try { JSONObject(json) } catch (_: Exception) { JSONObject() }

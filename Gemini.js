@@ -18,11 +18,16 @@ var Gemini = (function () {
   // Comparação de modelos (ler_debug modelosAB, 18/12): força UM modelo nesta execução, SEM reserva, para medir o modelo em si.
   var _modeloForcado = null;
   function forcarModelo(m) { _modeloForcado = (m && /^gemini-[a-z0-9.-]{3,60}$/.test(String(m))) ? String(m) : null; }
+  // Modo econômico do Ao vivo (19/12): PREFERE um modelo mais barato nesta execução, mas mantém os de sempre como reserva
+  // (diferente do forçado, que é para medir e não tem reserva).
+  var _modeloPreferido = null;
+  function preferirModelo(m) { _modeloPreferido = (m && /^gemini-[a-z0-9.-]{3,60}$/.test(String(m))) ? String(m) : null; }
   function _models() {
     if (_modeloForcado) return [_modeloForcado];
     var m1 = _p('GEMINI_MODEL') || 'gemini-3.8-flash';           // 14/10: padrão novo (o 2.5 só atende quem já o usava)
     var m2 = _p('GEMINI_MODEL_FALLBACK') || 'gemini-3.6-flash';   // 18/12: o 2.5-flash foi aposentado
     var arr = [m1];
+    if (_modeloPreferido && _modeloPreferido !== m1) arr.unshift(_modeloPreferido);
     if (m2 && m2 !== m1) arr.push(m2);
     return arr;
   }
@@ -591,7 +596,7 @@ var Gemini = (function () {
     return null;
   }
 
-  return { mimeDaImagem: mimeDaImagem, forcarModelo: forcarModelo, gerar: gerar, gerarComModelo: gerarComModelo, notarFalha: notarFalha, notarSucessoPago: notarSucessoPago, capGoogle: capGoogle, sondarChavePaga: sondarChavePaga, temChave: temChave, gerarImagem: gerarImagem, pesquisarWeb: pesquisarWeb, pesquisarWebVarias: pesquisarWebVarias, registrarUso: registrarUso, chaveDireta: chaveDireta, lerUrl: lerUrl, embeddar: embeddar, gerarTextoFallback: gerarTextoFallback };
+  return { mimeDaImagem: mimeDaImagem, forcarModelo: forcarModelo, preferirModelo: preferirModelo, gerar: gerar, gerarComModelo: gerarComModelo, notarFalha: notarFalha, notarSucessoPago: notarSucessoPago, capGoogle: capGoogle, sondarChavePaga: sondarChavePaga, temChave: temChave, gerarImagem: gerarImagem, pesquisarWeb: pesquisarWeb, pesquisarWebVarias: pesquisarWebVarias, registrarUso: registrarUso, chaveDireta: chaveDireta, lerUrl: lerUrl, embeddar: embeddar, gerarTextoFallback: gerarTextoFallback };
 })();
 
 /** Diagnóstico do MODO RESERVA: testa os provedores alternativos (Anthropic/OpenRouter/NVIDIA). Rode no editor. */

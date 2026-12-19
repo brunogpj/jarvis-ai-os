@@ -60,7 +60,8 @@
   <header>
     <h1>Ao vivo</h1>
     <select id="modo" aria-label="Modelo">
-      <option value="padrao">Live 1 · português</option>
+      <option value="eco" selected>Econômico</option>
+      <option value="padrao">Live 1 · premium</option>
       <option value="duplex">Duplex · experimental</option>
     </select>
     <button class="x" id="fechar" aria-label="Fechar">✕</button>
@@ -86,7 +87,7 @@
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
     </button>
   </footer>
-  <p class="aviso">Consulta agenda, tarefas, e-mails, caderneta, Bíblia e Google, e abre rotas. Mande prints e textos pelo 📎 ou pelo Compartilhar de qualquer app.</p>
+  <p class="aviso" id="aviso"></p>
   <audio id="audio" autoplay></audio>
 <script>
 (function () {
@@ -97,7 +98,18 @@
   var FILA = [];   // compartilhados antes de a conversa abrir: vão assim que ela conectar
   var LV = { estado: "parado", origem: {}, sessao: null, ai: null, sdk: null, stream: null, cam: null, camTimer: 0, camInicio: 0, camSeg: 0,
     modelo: "", duplex: false, inicio: 0, ultimaAtividade: 0, limiteSeg: 1800, ociosoSeg: 600, nFerr: 0, uso: null,
-    relogio: 0, raf: 0, ctx: null, anMic: null, anSai: null, mudo: false, linhas: {}, encerrando: false, r: null };
+    relogio: 0, raf: 0, ctx: null, anMic: null, anSai: null, mudo: false, linhas: {}, encerrando: false, r: null,
+    eco: false, digitado: null, parcialId: "", nPerg: 0 };
+
+  // Dois modos (19/12). ECONÔMICO (padrão): o celular ouve e fala (grátis) e cada frase vai ao Jarvis pela mesma cadeia da voz,
+  // com o agente num modelo mais barato; custa centavos por resposta que chega ao modelo, nada nas que o código resolve sozinho.
+  // LIVE (premium): voz em tempo real pelo Gemini Live, com câmera, prints e interrupção natural; a 1ª conversa (47 s) custou ~R$ 0,25.
+  var AVISOS = {
+    eco: "Econômico: o celular ouve e fala, e o Jarvis responde como na voz de sempre (agenda, caderneta, rotas, lembretes). Toque no orbe para interromper. Prints e câmera ficam no Live premium.",
+    padrao: "Live premium (~R$ 0,30 por minuto): voz em tempo real, câmera e prints pelo 📎 ou pelo Compartilhar. Encerra sozinho depois de 1 minuto sem fala.",
+    duplex: "Duplex experimental (~R$ 0,50 por minuto): otimizado para inglês. Só imagem, sem texto."
+  };
+  function mostrarAviso() { $("aviso").textContent = AVISOS[el.modo.value] || ""; }
 
   // ---------- ponte com o Kotlin ----------
   var pendentes = {}, seq = 0;
@@ -177,9 +189,10 @@
     LV.relogio = setInterval(function () {
       if (!LV.inicio) return;
       var seg = (Date.now() - LV.inicio) / 1000, brl = (seg / 60 * (LV.duplex ? 0.09 : 0.023) + LV.camSeg / 60 * 0.015) * 5.7;
-      el.meta.textContent = tempo(seg) + " · ~R$ " + brl.toFixed(2).replace(".", ",") + " · " + (LV.duplex ? "Duplex" : "Live 1");
+      el.meta.textContent = LV.eco ? tempo(seg) + " · econômico · " + LV.nPerg + " pergunta" + (LV.nPerg === 1 ? "" : "s")
+        : tempo(seg) + " · ~R$ " + brl.toFixed(2).replace(".", ",") + " · " + (LV.duplex ? "Duplex" : "Live 1");
       if (seg >= LV.limiteSeg) encerrar("limite de tempo da conversa");
-      else if ((Date.now() - LV.ultimaAtividade) / 1000 >= LV.ociosoSeg) encerrar("10 min sem fala");
+      else if ((Date.now() - LV.ultimaAtividade) / 1000 >= LV.ociosoSeg) encerrar((LV.ociosoSeg >= 120 ? Math.round(LV.ociosoSeg / 60) + " min" : Math.round(LV.ociosoSeg) + " s") + " sem fala");
     }, 1000);
   }
 
@@ -261,6 +274,10 @@
   // Chamado pelo app (Compartilhar de outro app → Jarvis) e pelo 📎.
   window.lvCompartilhado = function (item) {
     if (!item || !item.tipo) return;
+    // Prints e textos compartilhados só no Live: no econômico a frase passa pela cadeia de comandos da voz, e um texto de terceiros
+    // ali poderia virar ordem (abrir app, tocar música, rota para o lugar errado).
+    if (LV.eco) { FILA.push(item); sistema("📎 Recebi. Prints e textos eu leio no Live premium: encerre e escolha \"Live 1 · premium\" em cima para eu mandar."); return; }
+    if (el.modo.value === "eco" && LV.estado !== "ouvindo" && LV.estado !== "falando" && LV.estado !== "pensando") { el.modo.value = "padrao"; mostrarAviso(); }
     if (LV.sessao && !LV.encerrando) entregar(item);
     else { FILA.push(item); sistema("📎 " + (item.tipo === "imagem" ? "Imagem" : "Texto") + " recebido. Toque em Começar e eu mando para o Jarvis."); }
   };
@@ -310,8 +327,53 @@
     }
   }
 
+  // ---------- modo econômico ----------
+  window.lvNivel = function (n) { if (LV.eco) document.body.style.setProperty("--nivel", Math.min(1, Number(n) || 0).toFixed(3)); };
+  window.lvParcial = function (t) { if (LV.eco && t) { legenda(LV.parcialId, "user", t, true); LV.ultimaAtividade = Date.now(); if (LV.estado !== "ouvindo") estado("ouvindo", "Ouvindo…"); } };
+  function paraFala(t) {   // tira o que não se fala: markdown, links, emojis de enfeite
+    return String(t || "").replace(/§MIDIA§[\s\S]*/, "").replace(/https?:\/\/\S+/g, "").replace(/[*_#>`|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 3500);
+  }
+  async function perguntarEco(t) {
+    var idU = LV.parcialId || ("u" + Date.now());
+    if (!LV.linhas[idU]) legenda(idU, "user", t, false); else { LV.linhas[idU]._final = ""; legenda(idU, "user", t, false); }
+    LV.nPerg++; LV.ultimaAtividade = Date.now();
+    estado("pensando", "Consultando o Jarvis…");
+    var r = await nativo("eco_perguntar", { texto: t });
+    if (!LV.eco || LV.encerrando) return;
+    var resp = (r && r.texto) || "Não consegui falar com o Jarvis agora.";
+    legenda("j" + Date.now(), "model", resp, false);
+    var fala = paraFala(resp);
+    if (fala) { estado("falando", "Jarvis falando… toque no orbe para interromper."); await nativo("eco_falar", { texto: fala }); }
+    LV.ultimaAtividade = Date.now();
+  }
+  async function lacoEco() {
+    while (LV.eco && !LV.encerrando) {
+      if (LV.digitado) { var d = LV.digitado; LV.digitado = null; LV.parcialId = "t" + Date.now(); await perguntarEco(d); continue; }
+      LV.parcialId = "u" + Date.now();
+      estado("ouvindo", "Pode falar.");
+      var r = await nativo("eco_ouvir");
+      if (!LV.eco || LV.encerrando) return;
+      if (r && r.erro) { sistema("⚠️ " + r.erro); return encerrar("o microfone falhou", true); }
+      var t = String((r && r.texto) || "").trim();
+      if (t) await perguntarEco(t);
+      else if (LV.linhas[LV.parcialId] && !LV.digitado) { el.legendas.removeChild(LV.linhas[LV.parcialId]); delete LV.linhas[LV.parcialId]; }
+    }
+  }
+  async function comecarEco() {
+    LV.eco = true; LV.encerrando = false; LV.linhas = {}; LV.nPerg = 0; LV.digitado = null; LV.nFerr = 0;
+    el.legendas.innerHTML = "";
+    LV.inicio = Date.now(); LV.ultimaAtividade = Date.now(); LV.limiteSeg = 1800; LV.ociosoSeg = 90;
+    el.botao.textContent = "Encerrar"; el.botao.classList.add("encerrar"); el.botao.disabled = false;
+    el.mic.disabled = true; el.camBtn.disabled = true; el.modo.disabled = true; el.textoForm.hidden = false;
+    relogio(); lacoEco();
+  }
+  document.querySelector(".orbe").addEventListener("click", function () {
+    if (LV.eco && LV.estado === "falando") nativo("eco_calar");   // interrompe a fala e volta a ouvir
+  });
+
   async function comecar() {
     if (LV.estado !== "parado" && LV.estado !== "erro") return;
+    if (el.modo.value === "eco") return comecarEco();
     LV.encerrando = false; LV.linhas = {}; LV.origem = {}; LV.nFerr = 0; LV.uso = null; LV.camSeg = 0; LV.anMic = null; LV.anSai = null; LV.r = null;
     el.legendas.innerHTML = "";
     estado("conectando", "Abrindo a conversa…");
@@ -356,6 +418,16 @@
 
   async function encerrar(motivo, jaTerminou) {
     if (LV.encerrando || LV.estado === "parado") return;
+    if (LV.eco) {
+      LV.encerrando = true; LV.eco = false;
+      var segE = LV.inicio ? (Date.now() - LV.inicio) / 1000 : 0;
+      try { await nativo("eco_parar"); await nativo("eco_calar"); } catch (e) {}
+      limpar();
+      estado("parado", "Conversa encerrada" + (motivo && motivo !== "você encerrou" ? " (" + motivo + ")" : "") + ".");
+      el.meta.textContent = tempo(segE) + " · econômico · " + LV.nPerg + " pergunta" + (LV.nPerg === 1 ? "" : "s");
+      LV.encerrando = false;
+      return;
+    }
     LV.encerrando = true;
     var seg = LV.inicio ? (Date.now() - LV.inicio) / 1000 : 0;
     if (LV.cam) LV.camSeg += (Date.now() - LV.camInicio) / 1000;
@@ -402,6 +474,11 @@
   el.textoForm.addEventListener("submit", function (e) {
     e.preventDefault();
     var t = (el.texto.value || "").trim();
+    if (t && LV.eco) {
+      el.texto.value = ""; LV.digitado = t; LV.ultimaAtividade = Date.now();
+      if (LV.estado === "ouvindo") nativo("eco_parar"); else if (LV.estado === "falando") nativo("eco_calar");
+      return;
+    }
     if (!t || !LV.sessao || LV.duplex) return;
     el.texto.value = ""; LV.ultimaAtividade = Date.now();
     legenda("t" + Date.now(), "user", t, false);
@@ -413,6 +490,8 @@
 
   // Abre conversando só quando veio do orbe do Chat (?auto=1). Aberta por um Compartilhar, espera o toque em Começar:
   // outro app não pode iniciar uma sessão paga sozinho.
+  el.modo.addEventListener("change", mostrarAviso);
+  mostrarAviso();
   if (/[?&]auto=1/.test(location.search)) comecar();
   else estado("parado", "Toque em Começar para conversar.");
 })();

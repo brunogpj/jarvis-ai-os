@@ -59,4 +59,4 @@ object Api {
 }
 
 /** A versão do app, sem depender do BuildConfig (desligado por padrão nas versões novas do AGP). */
-object BuildConfigVersao { const val NOME = "0.18.2-aovivo" }
+object BuildConfigVersao { const val NOME = "0.19.0-economico" }

@@ -239,28 +239,7 @@ class FalaService : Service() {
      * as do Google com sufixo "ptd" e "pte" em pt-BR são as masculinas, então entram primeiro. Grave um pouco (pitch) e fala um
      * pouco mais devagar, como o narrador. A voz escolhida fica registrada para conferir de ouvido e trocar se não agradar.
      */
-    private fun ajustarVoz(t: TextToSpeech) {
-        val e = Config.estado(this)
-        val genero = e.getString("genero", "m") ?: "m"
-        try {
-            val ptbr = t.voices?.filter { it.locale.language == "pt" && it.locale.country == "BR" } ?: emptyList()
-            val pedida = e.getString("voz_preferida", "") ?: ""
-            val masculinas = listOf("ptd", "pte")
-            val escolhida = (if (pedida.isNotBlank()) ptbr.firstOrNull { it.name == pedida } else null)
-                ?: (if (genero == "f") listOf("afs") else masculinas).firstNotNullOfOrNull { s -> ptbr.firstOrNull { it.name.contains(s) } }
-                ?: (if (genero == "f") ptbr.firstOrNull { v -> masculinas.none { v.name.contains(it) } } else null)
-                ?: ptbr.firstOrNull()
-            if (escolhida != null) {
-                t.voice = escolhida
-                if (e.getString("voz_usada", "") != escolhida.name) {
-                    e.edit().putString("voz_usada", escolhida.name).apply()
-                    Config.evento(this, "voz do celular: ${escolhida.name} (disponíveis: ${ptbr.joinToString(",") { it.name }.take(120)})")
-                }
-            }
-        } catch (ex: Exception) { /* fica a voz padrão */ }
-        t.setPitch(e.getFloat("pitch", pitchPadrao(genero)))
-        t.setSpeechRate(e.getFloat("ritmo", ritmoPadrao(genero)))
-    }
+    private fun ajustarVoz(t: TextToSpeech) = ajustarVozCelular(this, t)
 
     private fun falarComTts(texto: String) {
         val pronto = CountDownLatch(1)
@@ -288,4 +267,28 @@ class FalaService : Service() {
         } finally { try { tts?.shutdown() } catch (e: Exception) { } }
         erro?.let { throw IllegalStateException(it) }
     }
+}
+
+/** Voz do celular escolhida pelo dono (gênero, voz preferida, tom e ritmo). Usada também pelo modo econômico do Ao vivo. */
+fun ajustarVozCelular(ctx: Context, t: TextToSpeech) {
+    val e = Config.estado(ctx)
+    val genero = e.getString("genero", "m") ?: "m"
+    try {
+        val ptbr = t.voices?.filter { it.locale.language == "pt" && it.locale.country == "BR" } ?: emptyList()
+        val pedida = e.getString("voz_preferida", "") ?: ""
+        val masculinas = listOf("ptd", "pte")
+        val escolhida = (if (pedida.isNotBlank()) ptbr.firstOrNull { it.name == pedida } else null)
+            ?: (if (genero == "f") listOf("afs") else masculinas).firstNotNullOfOrNull { s -> ptbr.firstOrNull { it.name.contains(s) } }
+            ?: (if (genero == "f") ptbr.firstOrNull { v -> masculinas.none { v.name.contains(it) } } else null)
+            ?: ptbr.firstOrNull()
+        if (escolhida != null) {
+            t.voice = escolhida
+            if (e.getString("voz_usada", "") != escolhida.name) {
+                e.edit().putString("voz_usada", escolhida.name).apply()
+                Config.evento(ctx, "voz do celular: ${escolhida.name} (disponíveis: ${ptbr.joinToString(",") { it.name }.take(120)})")
+            }
+        }
+    } catch (ex: Exception) { /* fica a voz padrão */ }
+    t.setPitch(e.getFloat("pitch", FalaService.pitchPadrao(genero)))
+    t.setSpeechRate(e.getFloat("ritmo", FalaService.ritmoPadrao(genero)))
 }

@@ -95,7 +95,7 @@
   var el = { status: $("status"), meta: $("meta"), legendas: $("legendas"), botao: $("botao"), mic: $("mic"), camBtn: $("camBtn"),
     cam: $("cam"), audio: $("audio"), modo: $("modo"), textoForm: $("textoForm"), texto: $("texto"), anexo: $("anexo"), arquivo: $("arquivo") };
   var FILA = [];   // compartilhados antes de a conversa abrir: vão assim que ela conectar
-  var LV = { estado: "parado", sessao: null, ai: null, sdk: null, stream: null, cam: null, camTimer: 0, camInicio: 0, camSeg: 0,
+  var LV = { estado: "parado", origem: {}, sessao: null, ai: null, sdk: null, stream: null, cam: null, camTimer: 0, camInicio: 0, camSeg: 0,
     modelo: "", duplex: false, inicio: 0, ultimaAtividade: 0, limiteSeg: 1800, ociosoSeg: 600, nFerr: 0, uso: null,
     relogio: 0, raf: 0, ctx: null, anMic: null, anSai: null, mudo: false, linhas: {}, encerrando: false, r: null };
 
@@ -284,9 +284,13 @@
         for await (var ev of LV.sessao.receive()) {
           if (!ev || !ev.event_type) continue;
           var t = ev.event_type;
-          if (t === "output.transcript.delta") {
+          // A origem (user/model) só vem no "start"; o "delta" traz apenas o transcript_id.
+          // Sem guardar a origem, a fala do dono aparecia do lado do Jarvis (19/12).
+          if (t === "output.transcript.start") { if (ev.transcript_id) LV.origem[ev.transcript_id] = ev.source || "model"; }
+          else if (t === "output.transcript.delta") {
             var txt = ev.text || (ev.delta && ev.delta.text) || "";
-            if (txt) { legenda(ev.transcript_id || ("x" + ev.source), ev.source === "user" ? "user" : "model", txt, ev.transcription_type === "interim"); LV.ultimaAtividade = Date.now(); }
+            var fonte = ev.source || LV.origem[ev.transcript_id] || "model";
+            if (txt) { legenda(ev.transcript_id || ("x" + fonte), fonte === "user" ? "user" : "model", txt, ev.transcription_type === "interim"); LV.ultimaAtividade = Date.now(); }
           }
           else if (t === "output.interrupted") estado("ouvindo", "Pode falar.");
           else if (t === "function_call") { if (ev.call_id && ev.name) ferramenta(ev); }
@@ -308,7 +312,7 @@
 
   async function comecar() {
     if (LV.estado !== "parado" && LV.estado !== "erro") return;
-    LV.encerrando = false; LV.linhas = {}; LV.nFerr = 0; LV.uso = null; LV.camSeg = 0; LV.anMic = null; LV.anSai = null; LV.r = null;
+    LV.encerrando = false; LV.linhas = {}; LV.origem = {}; LV.nFerr = 0; LV.uso = null; LV.camSeg = 0; LV.anMic = null; LV.anSai = null; LV.r = null;
     el.legendas.innerHTML = "";
     estado("conectando", "Abrindo a conversa…");
     el.botao.disabled = true;

@@ -56,3 +56,12 @@ test('estorno sem gasto achado só avisa; aviso antigo "desconhecido" pode ser r
   assert.strictEqual(s._docs[id].tipo, 'estorno_banco');
   assert.strictEqual(s._bancoParaCaderneta(d).jaRegistrado, true, 'a segunda vez não reprocessa');
 });
+
+test('duas cobranças de texto igual no mesmo dia viram dois gastos quando o app manda a chave; o reenvio da mesma não duplica', function () {
+  var s = sb();
+  var base = { app: 'Mercado Pago', titulo: 'Você pagou Pedagio Exemplo', texto: 'Debitamos R$ 21,00 da sua conta.', em: EM };
+  assert.strictEqual(s._bancoParaCaderneta(Object.assign({ chave: '0|com.mercadopago|1' }, base)).status, 'registrado');
+  assert.strictEqual(s._bancoParaCaderneta(Object.assign({ chave: '0|com.mercadopago|2' }, base)).status, 'registrado');
+  assert.strictEqual(s._bancoParaCaderneta(Object.assign({ chave: '0|com.mercadopago|2' }, base)).jaRegistrado, true);
+  assert.strictEqual(s._posts.filter(function (x) { return x.url === '/gasto'; }).length, 2);
+});

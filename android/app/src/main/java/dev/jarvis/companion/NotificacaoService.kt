@@ -66,7 +66,8 @@ class NotificacaoService : NotificationListenerService() {
             val titulo = (e.getCharSequence(Notification.EXTRA_TITLE) ?: "").toString()
             val texto = (e.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: e.getCharSequence(Notification.EXTRA_TEXT) ?: "").toString()
             if (titulo.isBlank() && texto.isBlank()) return@execute
-            NotifFila.enviar(ctx, JSONObject().put("app", rotulo).put("pacote", n.packageName).put("titulo", titulo).put("texto", texto))
+            // chave = key + hora de postagem: o servidor separa duas cobranças de texto igual (dois pedágios do mesmo valor no mesmo dia, 20/12)
+            NotifFila.enviar(ctx, JSONObject().put("app", rotulo).put("pacote", n.packageName).put("titulo", titulo).put("texto", texto).put("chave", "${n.key}|${n.postTime}".take(200)))
         }
     }
 

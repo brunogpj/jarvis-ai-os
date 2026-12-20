@@ -3460,7 +3460,7 @@ function doPost(e) {
         } catch (eSb) { return json({ ok: false, erro: eSb.message }); }
       }
       try {
-        return json(registrarNotificacao({ app: body.app, pacote: body.pacote, titulo: body.titulo,
+        return json(registrarNotificacao({ app: body.app, pacote: body.pacote, titulo: body.titulo, chave: body.chave,
                                            texto: _notifTxt(body.texto) || _notifTxt(body.ticker), falar: body.falar }));
       } catch (eAn2) { return json({ ok: false, erro: eAn2.message }); }
     }
@@ -4737,11 +4737,32 @@ function doPost(e) {
         }
         // Banco → caderneta. {app,titulo,texto}: só mostra como interpretaria. Com executar:true roda DE VERDADE (registra o gasto, com
         // dedup contra o que ele digitou) — é assim que se reprocessa uma notificação que chegou antes da integração existir.
+        // Conferência da caderneta (20/12): lista os registros de banco de um dia (id, valor, lugar, situação; sem texto bruto)
+        // e desfaz UM gasto que o próprio Jarvis registrou de notificação (só tipo gasto_banco/registrado; o Worker só apaga id do Jarvis).
+        // Serve para relançar com a data certa um aviso que chegou atrasado (o push não traz data).
+        if (body.finDia) {
+          try {
+            saida.finDia = _finLer(400).filter(function (it) { return it.d.dia === String(body.finDia); }).map(function (it) {
+              return { id: it.id, tipo: it.d.tipo, origem: it.d.origem, valor: it.d.valor, lugar: it.d.estabelecimento || it.d.carteira || '', meio: it.d.meio || '', categoria: it.d.categoria || '', caderneta: it.d.caderneta || '' };
+            });
+          } catch (eFd) { saida.finDia = { erro: eFd.message }; }
+        }
+        if (body.bancoDesfazer) {
+          try {
+            var _bdId = String(body.bancoDesfazer.id || ''), _bdDoc = _bdId ? Firestore.getDoc(_FIN_COL, _bdId) : null;
+            if (!_bdDoc || _bdDoc.tipo !== 'gasto_banco' || _bdDoc.caderneta !== 'registrado') saida.bancoDesfazer = { ok: false, erro: 'não é um gasto de banco registrado pelo Jarvis' };
+            else {
+              var _bdR = Financas.desfazerGasto(_bdDoc.origem, _bdId);
+              if (_bdR.ok && _bdR.removido > 0) Firestore.setDoc(_FIN_COL, _bdId, Object.assign({}, _bdDoc, { caderneta: 'desfeito', desfeitoEm: Date.now(), motivo: String(body.bancoDesfazer.motivo || '').substring(0, 80) }));
+              saida.bancoDesfazer = { ok: !!(_bdR.ok && _bdR.removido > 0), resposta: _bdR };
+            }
+          } catch (eBd) { saida.bancoDesfazer = { erro: eBd.message }; }
+        }
         if (body.bancoSimular) {
           try {
             var _bs = body.bancoSimular, _bp = _bancoParse(_bs.app, _bs.titulo, _bs.texto);
             saida.bancoSimular = { interpretado: _bp, categoria: _bp ? Financas.categoriaDe(_bp.estabelecimento) : null,
-              executou: (_bs.executar === true && _bp) ? _bancoParaCaderneta({ app: _bs.app, pacote: '', titulo: _bs.titulo, texto: _bs.texto, em: Number(_bs.em) || Date.now() }) : null };
+              executou: (_bs.executar === true && _bp) ? _bancoParaCaderneta({ app: _bs.app, pacote: '', titulo: _bs.titulo, texto: _bs.texto, chave: _bs.chave ? String(_bs.chave).substring(0, 200) : '', em: Number(_bs.em) || Date.now() }) : null };
           } catch (eBs) { saida.bancoSimular = { erro: eBs.message }; }
         }
         // Marcar conta como paga: ciclo REAL no mês seguinte (nada pendente no atual, e mês futuro não mexe no livre de hoje): marca uma
@@ -5905,7 +5926,10 @@ function registrarNotificacao(d) {
   // Dedup curto: mesma app+título em 5 min é repique, não fato novo.
   // O TEXTO entra na chave: o Swile usa sempre o mesmo titulo ('Compra aprovada'), entao
   // duas compras em menos de 5 min eram tratadas como repique e a segunda sumia.
-  var chaveDup = 'ntf_' + _notifHash(app + '|' + titulo + '|' + texto);
+  // 20/12: dois pedágios do mesmo valor no mesmo dia chegam com o MESMO texto. O app (0.19.1) manda a chave da notificação do Android
+  // (key + hora de postagem): igual no reenvio do mesmo aviso, diferente em outra cobrança. Sem ela (macro, app antigo), vale o texto.
+  var chaveApp = String(d.chave || '').substring(0, 200);
+  var chaveDup = 'ntf_' + _notifHash(app + '|' + titulo + '|' + texto + (chaveApp ? '|' + chaveApp : ''));
   try {
     var ck = CacheService.getScriptCache();
     if (ck.get(chaveDup)) return { ok: true, ignorado: 'duplicada (5 min)', app: app };
@@ -5915,6 +5939,7 @@ function registrarNotificacao(d) {
   var agora = Date.now();
   var doc = { app: app, pacote: pacote, titulo: titulo, texto: texto,
               em: agora, dia: hoje, lida: false };
+  if (chaveApp) doc.chave = chaveApp;
   try {
     Firestore.setDoc(_NOTIF_COL, String(1e13 - agora) + '_' + Math.floor(Math.random() * 1000), doc);
   } catch (eF) { return { ok: false, erro: 'Firestore: ' + eF.message }; }
@@ -5994,7 +6019,7 @@ function _notifEnfileirar(job) {
   var id = 'nf' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
   var d = job.doc || {};
   var item = { id: id, em: Date.now(), querFalar: !!job.querFalar,
-               doc: { app: d.app, pacote: d.pacote, titulo: String(d.titulo || '').substring(0, 200),
+               doc: { app: d.app, pacote: d.pacote, chave: d.chave || '', titulo: String(d.titulo || '').substring(0, 200),
                       texto: String(d.texto || '').substring(0, 600), em: d.em, dia: d.dia } };
   try {
     return _notifComLock(function () {
@@ -6495,7 +6520,7 @@ function _bancoParaCaderneta(d, opts) {
     if (!p || (!p.desconhecido && !(p.valor > 0))) return null;
     if (typeof Financas === 'undefined' || !Financas.configurado()) return null;
     var em = d.em || Date.now(), dia = Utilities.formatDate(new Date(em), 'America/Sao_Paulo', 'yyyy-MM-dd');
-    var idFin = 'b' + _notifHash((d.app || '') + '|' + (d.titulo || '') + '|' + (d.texto || '')) + '_' + dia;
+    var idFin = 'b' + _notifHash((d.app || '') + '|' + (d.titulo || '') + '|' + (d.texto || '') + (d.chave ? '|' + d.chave : '')) + '_' + dia;
     var existente = null;
     try { existente = Firestore.getDoc(_FIN_COL, idFin); } catch (eG) {}
     // Aviso guardado como "formato desconhecido" que o parser passou a entender pode ser reprocessado (bancoSimular com executar), uma vez.
@@ -10431,7 +10456,7 @@ function reprocessarNotificacao(token, id) {
   if (!d) return { ok: false, erro: 'Notificação não encontrada (talvez já tenha expirado).' };
   d = d.dados || d;
   if (!/mercado ?pago|bradesco|ita[uú]/i.test(String(d.app || '')) || /investiment/i.test(String(d.app || ''))) return { ok: false, erro: 'Só reprocesso notificações de banco (Mercado Pago, Bradesco, Itaú).' };
-  var r = _bancoParaCaderneta({ app: d.app, pacote: d.pacote || '', titulo: d.titulo, texto: d.texto, em: Number(d.em) || Date.now() });
+  var r = _bancoParaCaderneta({ app: d.app, pacote: d.pacote || '', chave: d.chave || '', titulo: d.titulo, texto: d.texto, em: Number(d.em) || Date.now() });
   if (!r) return { ok: false, erro: 'Não reconheço esse formato: nada foi registrado.' };
   if (r.jaRegistrado) return { ok: true, status: 'ja_registrado', msg: 'Já estava registrada.' };
   return { ok: true, status: r.status || r.acao || 'feito', msg: 'Reprocessada: ' + (r.status || r.acao || 'feito') + '.' };

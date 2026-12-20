@@ -39,6 +39,9 @@ var Live = (function () {
       description: 'Consulta a caderneta de finanças do dono (fonte única de números de dinheiro): quanto está livre hoje, previsão do fim do mês, o que vence, quanto falta pagar, orçamento do mercado, investido, reserva, gastos de hoje/da semana/do mês ou por categoria, carteira e metas. Passe a pergunta dele em português, como ele falou.',
       parameters: { type: 'object', properties: { pergunta: { type: 'string', description: 'A pergunta sobre finanças, em português.' } }, required: ['pergunta'] } },
     { type: 'function', name: 'horaAtual', description: 'Diz a data e a hora atuais no aparelho do dono.', parameters: { type: 'object', properties: {} } },
+    // 20/12: ele pediu "me direcione" e "onde eu estou" e o Live não tinha como saber. Roda NO APARELHO (GPS + geocodificador do
+    // Android); a posição vai só ao modelo desta conversa, e só quando ele pergunta.
+    { type: 'function', name: 'localizacaoAtual', description: 'Diz onde o dono está agora (endereço aproximado e coordenadas, pelo GPS do celular). Use quando ele perguntar onde está, pedir algo perto dele ("aqui perto", "o mais próximo") ou uma rota a partir de onde está.', parameters: { type: 'object', properties: {} } },
     // 18/12 (fase 2): roda NO APARELHO (abre o Google Maps em modo de navegação). Única ação do Ao vivo: não grava nada em lugar nenhum,
     // e o dono está ali para fechar o mapa. O servidor recusa se ela chegar a ele (não está nas listas acima).
     { type: 'function', name: 'navegarPara',
@@ -95,6 +98,7 @@ var Live = (function () {
       'Fale sempre em português do Brasil, com frases curtas, naturais e calorosas, como numa ligação. Nada de listas nem markdown: tudo vira fala.',
       'Responda em no máximo duas frases curtas, a não ser que ele peça mais detalhes. Não repita a pergunta dele nem faça resumo do que já disse.',
       'Agora é ' + agora + ' (horário de Brasília). Para a hora exata no meio da conversa, use horaAtual.',
+      'Para saber onde ele está (perguntas como "onde estou", "aqui perto", "o mais próximo"), use localizacaoAtual; a rota do navegarPara já parte de onde ele está.',
       'REGRAS INEGOCIÁVEIS:',
       '- Nunca invente agenda, tarefas, e-mails, valores de dinheiro ou resultado de ferramenta. Agenda e tarefas: use as ferramentas. Qualquer número de dinheiro: use perguntarCaderneta e repita o que ela respondeu.',
       '- Nesta conversa você CONSULTA e pode abrir rotas no mapa (navegarPara). Antes de abrir a rota, diga em uma frase para onde vai. Para qualquer outra ação (criar lembrete, mandar mensagem, registrar gasto, ligar a lanterna, mexer na agenda), diga que no Ao vivo você ainda não faz isso e que ele pode pedir no chat ou pela voz do celular.',

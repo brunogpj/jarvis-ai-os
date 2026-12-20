@@ -197,7 +197,7 @@
   }
 
   var ROTULO = { listarProximosEventos: "a agenda", listarTarefas: "as tarefas", listarEmailsNaoLidos: "os e-mails", perguntarCaderneta: "a caderneta",
-    lerBiblia: "a Bíblia", consultarSaldoSwile: "o Swile", consultarGastosSwile: "o Swile", horaAtual: "o relógio", buscarConhecimento: "suas anotações",
+    lerBiblia: "a Bíblia", consultarSaldoSwile: "o Swile", consultarGastosSwile: "o Swile", horaAtual: "o relógio", localizacaoAtual: "o GPS", buscarConhecimento: "suas anotações",
     lembrarDeConversas: "conversas antigas", listarAlertasVoz: "os alertas", statusCelular: "o celular" };
 
   async function ferramenta(ev) {
@@ -216,6 +216,10 @@
           erro = !(rn && rn.ok);
           if (!erro) { sistema("🗺️ Rota aberta: " + dest); setTimeout(function () { encerrar("rota aberta no mapa"); }, 7000); }
         }
+      } else if (nome === "localizacaoAtual") {
+        var rl = await nativo("local", {});
+        if (rl && rl.ok) res = { endereco: rl.endereco || "", latitude: rl.lat, longitude: rl.lon, precisao_metros: rl.precisao };
+        else { res = { error: (rl && rl.erro) || "não consegui a posição do GPS" }; erro = true; }
       } else if (nome === "horaAtual") {
         var d = new Date();
         res = { data: d.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long", year: "numeric" }), hora: d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) };

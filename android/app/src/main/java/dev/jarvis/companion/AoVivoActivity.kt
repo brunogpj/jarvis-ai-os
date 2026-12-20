@@ -337,6 +337,17 @@ class AoVivoActivity : ComponentActivity() {
                 "eco_parar" -> { runOnUiThread { pararOuvir(id) }; return }
                 "eco_falar" -> { val t = dados.optString("texto"); runOnUiThread { ecoFalar(id, t) }; return }
                 "eco_calar" -> { runOnUiThread { calar(id) }; return }
+                "local" -> {
+                    // Ferramenta localizacaoAtual do Live (20/12): GPS + geocodificador do Android, sem passar pelo servidor.
+                    Thread {
+                        val l = Localizacao.atual(applicationContext)
+                        val resp = if (l == null) JSONObject().put("ok", false).put("erro", if (Localizacao.permitida(applicationContext)) "o GPS não respondeu" else "o app não tem permissão de localização")
+                        else JSONObject().put("ok", true).put("lat", l.latitude).put("lon", l.longitude).put("precisao", l.accuracy.toInt()).put("endereco", Localizacao.endereco(applicationContext, l))
+                        Config.evento(applicationContext, "ao vivo: posição " + if (l != null) "lida (±${l.accuracy.toInt()} m)" else "indisponível")
+                        responderJs(id, resp)
+                    }.start()
+                    return
+                }
                 "eco_perguntar" -> {
                     val frase = dados.optString("texto").trim().take(4000)
                     Thread {

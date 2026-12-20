@@ -3687,7 +3687,10 @@ function doPost(e) {
                     city = comp.long_name;
                   }
                 }
-                if (neighborhood && city) {
+                // 20/12: "onde eu estou agora" precisa do endereço inteiro, não só bairro e cidade.
+                if (r.formatted_address && /\bonde\s+(?:que\s+)?(?:[eé]\s+que\s+)?(?:eu\s+)?(?:estou|est[aá]|t[oô])\b|minha\s+localiza|que\s+lugar|onde\s+fica\s+aqui/i.test(String(body.message || ''))) {
+                  localizacaoTexto = r.formatted_address;
+                } else if (neighborhood && city) {
                   localizacaoTexto = neighborhood + ", " + city;
                 } else if (city) {
                   localizacaoTexto = city;
@@ -3706,7 +3709,8 @@ function doPost(e) {
         var precisaStatus = /(bater[ií]a|carreg[aa]|wi-?fi|rede|status|aparelho|dispositivo|como\s+est[aá]\s+meu|som|silencioso)/i.test(msgVoz);
         // SÓ injeta contexto de rota/endereços quando há INTENÇÃO REAL de navegação (evita vazar a rota
         // do trabalho em pedidos que só mencionam "trabalho/casa" de passagem, ex.: "tênis pro trabalho").
-        var precisaLoc = /(\brota\b|navegar|naveg[ae]|onde\s+estou|como\s+(ir|chegar)|me\s+lev[ae]|caminho\s+(para|at[eé])|dire[cç][õo]es|ir\s+para\s+(o\s+trabalho|a\s+casa|casa|o\s+servi[çc]o))/i.test(msgVoz);
+        // 20/12: "onde que eu estou agora" e "a rota do local onde eu estou" ficaram sem resposta; o app agora manda lat/lon nessas frases.
+        var precisaLoc = /(\brota\b|navegar|naveg[ae]|onde\s+(?:que\s+)?(?:eu\s+)?(?:estou|t[oô])|minha\s+localiza|\bdaqui\b|perto\s+de\s+mim|aqui\s+perto|por\s+aqui|que\s+lugar|mais\s+pr[oó]xim|como\s+(ir|chegar)|me\s+lev[ae]|caminho\s+(para|at[eé])|dire[cç][õo]es|ir\s+para\s+(o\s+trabalho|a\s+casa|casa|o\s+servi[çc]o))/i.test(msgVoz);
         
         var contextLoc = '';
         if (precisaStatus || precisaLoc) {
@@ -6327,6 +6331,13 @@ function _bancoParse(app, titulo, texto) {
         return { origem: 'mp', valor: _finNum(vc[1]), estabelecimento: benef.trim() || 'Pagamento de conta', meio: 'Boleto', auto: true, contaPaga: true };
       }
     }
+    // ESTORNO (REAL, 19/12): título "Estornamos R$ X" e corpo "Pelo pagamento a <concessionária> em 19 de dezembro de 2026." O pedágio
+    // foi cobrado e devolvido no mesmo minuto; o gasto ficou na caderneta e o estorno caiu em "formato desconhecido". Agora o estorno tira o gasto que ele desfaz.
+    m = t.match(/^estornamos\s+R\$\s*([\d.,]*\d)\.?$/i);
+    if (m) {
+      var pe = x.match(/pelo pagamento (?:a|de|para)\s+(.+?)\s+em\s+\d{1,2}\s+de\s+/i) || x.match(/pelo pagamento (?:a|de|para)\s+(.+?)\.?$/i);
+      return { origem: 'mp', estorno: true, valor: _finNum(m[1]), estabelecimento: pe ? pe[1].trim() : '' };
+    }
     m = t.match(/voc[eê] pagou R\$\s*([\d.,]*\d)\s+a\s+(.+?)\.?$/i);
     if (m) {
       // "Você pagou R$ X a Y": com a linha da fatura é crédito; sem ela é Pix/QR pago com o saldo (desde 10/11 também registra sozinho).
@@ -6422,6 +6433,48 @@ function _bancoContaFixa(p) {
 }
 
 /** Texto de notificação de banco que PARECE uma transação (valor + verbo de movimentação) e não é propaganda nem aviso de fatura. PURA. */
+/**
+ * Estorno de um pagamento do banco: acha o gasto que o PRÓPRIO Jarvis registrou (mesma origem, mesmo valor, mesmo estabelecimento quando o push diz,
+ * nos 7 dias anteriores, ainda não estornado) e o desfaz no Worker (só apaga id do Jarvis). Sem gasto achado: só avisa para ajustar na mão.
+ */
+function _bancoEstorno(d, p, idFin, em, dia, opts) {
+  var norm = function (v) { return String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); };
+  var alvoNome = norm(p.estabelecimento);
+  var cands = _finLer(300).filter(function (it) {
+    var g = it.d;
+    if (g.tipo !== 'gasto_banco' || g.origem !== p.origem || g.caderneta !== 'registrado' || g.estornado) return false;
+    if (Math.abs(Number(g.valor) - p.valor) >= 0.005) return false;
+    if (Number(g.em || 0) > em + 60000 || Number(g.em || 0) < em - 7 * 86400000) return false;
+    if (!alvoNome) return true;
+    var n = norm(g.estabelecimento);
+    return n === alvoNome || n.indexOf(alvoNome) === 0 || alvoNome.indexOf(n) === 0;
+  });
+  var bruto = ((d.titulo || '') + ' | ' + (d.texto || '')).trim();
+  var docE = { app: d.app || '', pacote: d.pacote || '', titulo: d.titulo || '', texto: d.texto || '', bruto: bruto, em: em, dia: dia,
+               tipo: 'estorno_banco', valor: p.valor, estabelecimento: p.estabelecimento, origem: p.origem, parseado: true, versaoParser: 1 };
+  var alvo = cands[0];   // _finLer ordena do mais recente para o mais antigo
+  if (opts.simular) return { regra: 'gasto_banco', acao: 'estorno_banco', status: 'simulado', alvo: alvo ? alvo.id : null };
+  var nomeE = p.estabelecimento || 'um pagamento';
+  if (!alvo) {
+    docE.caderneta = 'estorno_manual';
+    Firestore.setDoc(_FIN_COL, idFin, docE);
+    _finAvisarCaderneta('Estorno', 'O ' + _nomeBanco(p.origem) + ' estornou ' + _fmtBRL(p.valor) + ' de ' + nomeE + ', mas não achei esse gasto entre os que eu registrei. Confira na caderneta.', 'estorno');
+    return { regra: 'gasto_banco', acao: 'estorno_banco', status: 'estorno_manual' };
+  }
+  var r = Financas.desfazerGasto(p.origem, alvo.id);
+  if (r.ok && r.removido > 0) {
+    docE.caderneta = 'estorno_aplicado'; docE.alvo = alvo.id;
+    Firestore.setDoc(_FIN_COL, alvo.id, Object.assign({}, alvo.d, { caderneta: 'estornado', estornado: true, estornoEm: em }));
+    Firestore.setDoc(_FIN_COL, idFin, docE);
+    _finAvisarCaderneta('Estorno → caderneta', 'O ' + _nomeBanco(p.origem) + ' estornou ' + _fmtBRL(p.valor) + ' de ' + nomeE + '. Tirei esse gasto da caderneta.', 'estorno');
+    return { regra: 'gasto_banco', acao: 'estorno_banco', status: 'estorno_aplicado', alvo: alvo.id };
+  }
+  docE.caderneta = 'estorno_manual'; docE.cadernetaErro = String(r.erro || 'nada removido').substring(0, 120); docE.alvo = alvo.id;
+  Firestore.setDoc(_FIN_COL, idFin, docE);
+  _finAvisarCaderneta('Estorno', 'O ' + _nomeBanco(p.origem) + ' estornou ' + _fmtBRL(p.valor) + ' de ' + nomeE + ', mas não consegui tirar o gasto da caderneta. Tire no app.', 'falha');
+  return { regra: 'gasto_banco', acao: 'estorno_banco', status: 'estorno_manual' };
+}
+
 function _pareceTransacao(s) {
   s = String(s || '');
   if (!/R\$\s*\d/.test(s)) return false;
@@ -6445,7 +6498,9 @@ function _bancoParaCaderneta(d, opts) {
     var idFin = 'b' + _notifHash((d.app || '') + '|' + (d.titulo || '') + '|' + (d.texto || '')) + '_' + dia;
     var existente = null;
     try { existente = Firestore.getDoc(_FIN_COL, idFin); } catch (eG) {}
-    if (existente) return { regra: 'gasto_banco', acao: 'gasto_banco', jaRegistrado: true };
+    // Aviso guardado como "formato desconhecido" que o parser passou a entender pode ser reprocessado (bancoSimular com executar), uma vez.
+    if (existente && !(existente.tipo === 'banco_desconhecido' && !p.desconhecido)) return { regra: 'gasto_banco', acao: 'gasto_banco', jaRegistrado: true };
+    if (p.estorno) return _bancoEstorno(d, p, idFin, em, dia, opts);
     if (p.desconhecido) {
       // Itaú com valor que não dá para interpretar com segurança: guarda o texto BRUTO (coleção de retenção longa) para escrever o parser em cima de texto real e avisa.
       var docU = { app: d.app || '', pacote: d.pacote || '', titulo: d.titulo || '', texto: d.texto || '', bruto: ((d.titulo || '') + ' | ' + (d.texto || '')).trim(),
@@ -10308,6 +10363,8 @@ function _notifFinClassificar(n, finMap) {
     if (st === 'recusado') return R('recusado', 'A caderneta recusou: registre à mão', true, { valor: v });
     if (st === 'transferencia_propria') return R('informativa', 'Transferência entre as suas contas (não é gasto)', false, { valor: v });
     if (st === 'estorno_manual') return R('aguarda', 'Estorno: ajuste o gasto na caderneta', false, { valor: v });
+    if (st === 'estorno_aplicado') return R('registrada', 'Estorno: tirei o gasto da caderneta', false, { valor: v });
+    if (st === 'estornado') return R('informativa', 'Gasto estornado depois (saiu da caderneta)', false, { valor: v });
     if (st === 'formato_desconhecido' || d.tipo === 'banco_desconhecido') return R('nao_reconhecida', 'Formato não reconhecido', true, { valor: null });
     return R('informativa', d.tipo === 'recarga' ? 'Recarga: diga os valores' : 'Guardada', false, { valor: v });
   }

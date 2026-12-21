@@ -4713,6 +4713,22 @@ function doPost(e) {
             saida.swileCaderneta = { interpretado: _spc, enviaria: !!(_spc && _spc.completo && _spc.tipo === 'compra'), ativo: _swileParaCadernetaAtivo(), fonte: _swileFonte() };
           } catch (eSc) { saida.swileCaderneta = { erro: eSc.message }; }
         }
+        // Compra do Swile que não entrou na caderneta (duas compras chegaram antes de a carteira Saldo Livre ser
+        // reconhecida, @608, e ficaram sem status; outra nem chegou). Lança pelo MESMO endpoint do Swile com a data do extrato.
+        // `chave` = id do documento da compra quando ele existe (o Worker usa sw_<chave>: repetir não duplica) e o status do doc é atualizado.
+        if (body.swileRegistrar) {
+          try {
+            var _sr = body.swileRegistrar, _srp = _finParse(_sr.titulo, _sr.texto), _srDia = String(_sr.dia || ''), _srCh = String(_sr.chave || '').replace(/[^A-Za-z0-9_-]/g, '').substring(0, 60);
+            if (!_srp || !_srp.completo || _srp.tipo !== 'compra') saida.swileRegistrar = { ok: false, erro: 'não é uma compra completa do Swile', interpretado: _srp };
+            else if (!/^\d{4}-\d{2}-\d{2}$/.test(_srDia) || !_srCh) saida.swileRegistrar = { ok: false, erro: 'dia (aaaa-mm-dd) e chave são obrigatórios' };
+            else {
+              var _srR = Financas.registrarGastoSwile({ chave: _srCh, data: _srDia, carteira: _srp.carteira, valor: _srp.valor, estabelecimento: _srp.estabelecimento });
+              var _srDoc = Firestore.getDoc(_FIN_COL, _srCh);
+              if (_srDoc && _srR.ok) Firestore.setDoc(_FIN_COL, _srCh, Object.assign({}, _srDoc, { caderneta: _srR.criado ? 'registrado' : 'duplicado', reprocessadoEm: Date.now() }));
+              saida.swileRegistrar = { ok: !!_srR.ok, resposta: _srR, carteira: _srp.carteira, valor: _srp.valor, estabelecimento: _srp.estabelecimento, docAtualizado: !!_srDoc };
+            }
+          } catch (eSr) { saida.swileRegistrar = { erro: eSr.message }; }
+        }
         if (body.swileCadernetaTeste) {
           try {
             var _ch = 'teste' + Date.now().toString(36), _hj = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');

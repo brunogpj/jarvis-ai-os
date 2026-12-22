@@ -1,7 +1,7 @@
 # 🤖 Jarvis — Sistema Operacional de IA Pessoal
 
-> Um assistente de IA de nível **"AI OS"** construído **100% em Google Apps Script** — sem servidor próprio, sem app nativo.
-> Conversa no **chat** e no **WhatsApp**, **fala em voz alta no Android**, tem um **segundo cérebro** (RAG) e um **dashboard que age**.
+> Um assistente de IA de nível **"AI OS"** com o servidor **100% em Google Apps Script**, sem servidor próprio, e um **app Android em Kotlin**.
+> Conversa no **chat** e por **voz no Android**, tem um **segundo cérebro** (RAG) e um **dashboard que age**.
 >
 > **Autor:** Bruno Felipe dos Santos Marques — Desenvolvedor de Automações · Belo Horizonte/MG
 > **Status:** em produção / evolução contínua. Projeto de portfólio.
@@ -12,17 +12,17 @@
 
 O Jarvis não é um chatbot — é um **agente que age**. Frontend e backend rodam em **Apps Script (HtmlService)**; a memória é **Cloud Firestore** (REST + service account, JWT assinado no próprio GAS); a inteligência é o **Gemini**, orquestrado por um **loop de agente (ReAct)** construído do zero. A interface usa **neumorphism + glassmorphism**, com tema claro/escuro.
 
-Ele fala três interfaces ao mesmo tempo: **chat web**, **WhatsApp** (via Evolution API) e **voz no Android** (Cloud TTS + MacroDroid).
+As interfaces são o **chat web** e o **app Android** próprio (chat, dashboard e voz). A integração com o WhatsApp (Evolution API) existe no código e está desligada.
 
 ## 🧩 Capacidades
 
 | Área | O que faz |
 |---|---|
 | 🧠 **Agente de IA** | Loop ReAct com dezenas de ferramentas (Gmail, Agenda, Tarefas, Drive, web grounding, URL context, RAG). "MODO DIRETO" (leituras determinísticas sem LLM) + **roteador de intenção** (busca RAG antes do ReAct → menos latência/tokens/alucinação). |
-| 🔊🎙️ **Voz no Android (mão dupla)** | *"no android, me fala minha agenda"* → o **celular fala em voz alta** (Cloud TTS Chirp3-HD, via webhook do MacroDroid, sem app nativo). E **ouve**: você manda um **áudio no WhatsApp**, ele **transcreve (Cloud Speech), entende e responde**. |
+| 🔊🎙️ **Voz no Android** | O app próprio (Kotlin + Jetpack Compose, em `android/`) atende pelo botão de energia ou pelo widget, ouve o pedido e fala a resposta. Recebe ordens por notificação push (FCM) e confirma cada uma: lanterna, volume, música, não perturbe, abrir apps, rotas. |
 | 🔔 **Alertas de voz agendados** | *"todo dia às 8h30, me fale meus e-mails no android"* → no horário, **gera o conteúdo e fala** no celular. |
-| 📩 **WhatsApp + Modo Secretária** | Recebe/responde no WhatsApp; rascunha respostas de contatos para **aprovação** do dono; ponte de **autorização** human-in-the-loop. |
-| 🔒 **Avisos de contato com privacidade** | Anuncia em voz quem mandou mensagem (nome salvo + voz por gênero); **esconde o conteúdo** se o assunto é sensível. |
+| 📩 **WhatsApp + Modo Secretária** *(desligado)* | O código recebe e responde no WhatsApp e rascunha respostas para **aprovação** do dono, mas o canal está desativado hoje. |
+| 🎧 **Ao vivo** | Conversa contínua no app em dois modos: o econômico, com o reconhecimento e a voz do próprio celular, e o premium, com a Live API do Gemini em tempo real. |
 | 🗂️ **Segundo cérebro (RAG)** | *"salva isso no meu cérebro: <link>"* → lê, **estrutura (saídas estruturadas)**, arquiva na wiki; recupera por **significado** (busca híbrida com RRF). |
 | 🎛️ **Dashboard acionável** | Cards interativos: tarefas, autorizações, pendências (modo secretária), alertas de voz, mensagens agendadas, monitores web. |
 | 👁️ **Multimodal** | OCR de imagens, leitura de PDF/CSV, transcrição de áudio, geração de imagem. |
@@ -32,8 +32,8 @@ Ele fala três interfaces ao mesmo tempo: **chat web**, **WhatsApp** (via Evolut
 
 - **Google Apps Script** — frontend (HtmlService) + backend (`doGet`/`doPost`) + automações por gatilho de tempo.
 - **Cloud Firestore** (REST + service account, JWT RS256 assinado no GAS; token OAuth cacheado).
-- **Gemini** — geração + function calling, com **cascata de chaves/modelos** e engenharia de custo (free tier first).
-- **Cloud Text-to-Speech** (vozes Chirp3-HD) · **Evolution API** (WhatsApp) · **MacroDroid** (atuador no Android via webhook) · **People API** (contatos).
+- **Gemini** (plano pago) — geração + function calling, com **cascata de chaves/modelos** e um **teto de gasto mensal** controlado no código.
+- **App Android** (Kotlin, Jetpack Compose, Firebase Cloud Messaging) · **voz do Gemini e Cloud Text-to-Speech** · **People API** (contatos).
 - **RAG híbrido** (embeddings + palavra-chave, fundidos por Reciprocal Rank Fusion).
 - **Broker assíncrono** (`AsyncBroker.js`) — "1-second timeout hack" (loopback à própria `/exec`) p/ escapar do limite de 6 min do GAS: trabalho pesado em janelas isoladas, com token-bucket, dead-letter recovery, reducer e MapReduce multi-agente. Resolve a escalabilidade **sem Cloud Run**.
 
@@ -44,16 +44,16 @@ Postura **Zero-Trust** com cada defesa mapeada ao **OWASP Top 10 for LLMs** (map
 - **Prompt injection (LLM01)**: guardrails que tratam conteúdo externo como dado, não instrução. Regra inegociável: **a IA nunca fabrica resultado de ferramenta**.
 - **Replay attack**: idempotência por chave de dedup (webhooks/falas). **SSRF**: anti-SSRF que barra IP interno + metadados de nuvem.
 - **Sandbox de código dinâmico** (`run_dynamic_script`): APIs envolvidas (`_wrapped*`) + allowlist → sem exfiltração/phishing/traversal.
-- **Hardening de borda**: webhooks **assinados** (MacroDroid/WhatsApp), **rate limiting** no `/exec`, **crachás efêmeros** (A2ABadge), **log de auditoria à prova de adulteração** (hash-chain SHA-256).
-- Discrição de assunto sensível na voz; **nunca responde em grupos** de WhatsApp.
+- **Hardening de borda**: webhooks **assinados**, token próprio para o app, **rate limiting** no `/exec`, **crachás efêmeros** (A2ABadge), **log de auditoria à prova de adulteração** (hash-chain SHA-256).
+- Discrição de assunto sensível na voz: valores financeiros são falados pelo aparelho e não entram no log.
 
 ## 💸 Custo
 
-Opera no **free tier** do Gemini por engenharia de cascata (free-first, múltiplas chaves free que se revezam, modelo e thinking ajustáveis). A chave paga é último recurso — ou excluída por completo (`GEMINI_FREE_ONLY`).
+Roda no plano pago do Gemini com um teto mensal definido pelo dono. O código estima o custo de cada chamada, avisa em 50%, 80% e 100% e, no limite, tira a chave paga da cascata até o mês virar. Perguntas comuns (hora, agenda, finanças) são respondidas direto pelo código, sem chamar modelo.
 
 ## 🧪 Testes / QA
 
-Catálogo completo em **`TESTES_JARVIS.md`** (o que pedir × tool esperada × resultado) e a ordem de execução em **`ROTEIRO_QA_JARVIS.md`** (Fases 0–11 + §15 dos recursos recentes). Harness automatizado: `rodarQA()` (saúde funcional) e **`rodarEvals()`** (testes de *comportamento* do agente: Gate P2 não burlável, anti-injeção, anti-alucinação, vazamento de chave — via `toolTrace` real). Testes locais offline (595 em 51 arquivos, sem cota e sem rede, com as APIs do GAS simuladas): `cd tests-local && node --test`.
+Catálogo completo em **`TESTES_JARVIS.md`** (o que pedir × tool esperada × resultado) e a ordem de execução em **`ROTEIRO_QA_JARVIS.md`** (Fases 0–11 + §15 dos recursos recentes). Harness automatizado: `rodarQA()` (saúde funcional) e **`rodarEvals()`** (testes de *comportamento* do agente: Gate P2 não burlável, anti-injeção, anti-alucinação, vazamento de chave — via `toolTrace` real). Testes locais offline (616 em 55 arquivos, sem cota e sem rede, com as APIs do GAS simuladas): `cd tests-local && node --test`.
 
 ## 🚀 Deploy
 

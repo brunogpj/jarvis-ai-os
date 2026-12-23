@@ -144,7 +144,7 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
         Config.evento(ctx, "chat: pedido de ${frase.length} caracteres" + if (junto.isEmpty()) "" else " com ${junto.size} anexo(s): ${junto.joinToString { it.mime }}")
         val app = ctx.applicationContext
         escopo.launch(Dispatchers.IO) {
-            val r = Conversa.perguntarR(app, Anexos.pedido(frase, junto), System.currentTimeMillis().toString(), cartoes = junto.isEmpty(), anexos = junto)
+            val r = Conversa.perguntarR(app, frase, System.currentTimeMillis().toString(), cartoes = true, anexos = junto)
             Historico.add(app, false, r.texto)
             if (junto.isNotEmpty()) Config.evento(app, if (r.real) "chat: anexo respondido (${r.texto.length} caracteres)" else "chat: anexo falhou")
             withContext(Dispatchers.Main) {
@@ -168,7 +168,7 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
             } else {
                 LazyColumn(state = lista, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(msgs) { m ->
-                        ItemMsg(m, selecionando, m.chave in marcadas, { alternar(m.chave) }, { selecionando = true; marcadas = marcadas + m.chave }) { t -> UltimaFala.repetir(ctx, t) }
+                        ItemMsg(m, selecionando, m.chave in marcadas, { alternar(m.chave) }, { selecionando = true; marcadas = marcadas + m.chave }) { t -> UltimaFala.repetir(ctx, dev.jarvis.companion.Zap.falavel(t)) }
                     }
                     if (aguardando) item { Digitando() }
                 }
@@ -270,6 +270,8 @@ private fun Balao(m: Msg, aoOuvir: (String) -> Unit) {
     } else if (m.texto.startsWith(dev.jarvis.companion.Midia.PREFIXO)) {
         CartaoMidia(m)
     } else {
+        val zap = remember(m.texto) { dev.jarvis.companion.Zap.cartao(m.texto) }
+        val ctx = LocalContext.current
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Orbe(28.dp, Modifier.padding(top = 4.dp))
             Spacer(Modifier.padding(horizontal = 4.dp))
@@ -277,15 +279,19 @@ private fun Balao(m: Msg, aoOuvir: (String) -> Unit) {
                 Box(
                     Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp)).background(Paleta.Cartao)
                         .border(1.dp, Paleta.Borda, RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp)).padding(horizontal = 14.dp, vertical = 10.dp)
-                ) { Text(m.texto, style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto) }
+                ) { Text(zap?.texto ?: m.texto, style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto) }
+                if (zap != null) AcoesDaConversa(zap)
                 Row(Modifier.padding(top = 2.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (m.em > 0) Text(hora.format(Date(m.em)), style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
                     Text("  🔊 ouvir", style = MaterialTheme.typography.bodySmall, color = Paleta.Destaque,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { aoOuvir(m.texto) }.padding(horizontal = 6.dp, vertical = 4.dp))
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { aoOuvir(m.texto) }.padding(horizontal = 6.dp, vertical = 10.dp))
+                    // Jarvis → WhatsApp: qualquer resposta; quem escolhe a conversa e envia é o dono
+                    Text("↗ WhatsApp", style = MaterialTheme.typography.bodySmall, color = Paleta.Destaque,
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { if (!Anexos.responderNoWhatsApp(ctx, zap?.texto ?: m.texto)) android.widget.Toast.makeText(ctx, "Não consegui abrir o WhatsApp.", android.widget.Toast.LENGTH_LONG).show() }
+                            .padding(horizontal = 6.dp, vertical = 10.dp))
                 }
                 val sugerida = remember(m.texto) { Anexos.respostaSugerida(m.texto) }
                 if (sugerida != null) {
-                    val ctx = LocalContext.current
                     Text("Responder no WhatsApp", style = MaterialTheme.typography.labelLarge, color = Paleta.Destaque,
                         modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, Paleta.Borda, RoundedCornerShape(14.dp))
                             .clickable { if (!Anexos.responderNoWhatsApp(ctx, sugerida)) android.widget.Toast.makeText(ctx, "Não consegui abrir o WhatsApp.", android.widget.Toast.LENGTH_LONG).show() }

@@ -104,8 +104,10 @@ var AnexosApp = (function () {
     var t0 = Date.now(), msg = String(corpo.message || '').trim().substring(0, 4000), soLer = corpo.soLer === true;
     var tipos = v.anexos.map(function (a) { return a.tipo === 'texto' ? 'texto' : a.mimeType; }).join(', ');
     try {
-      var resp = null, financeira = false;
-      if (msg && !soLer) { try { resp = Conciliacao.executar(msg, v.anexos); financeira = !!resp; } catch (eC) { resp = null; } }
+      var resp = null, financeira = false, doZap = null;
+      // Conversa do WhatsApp, ou áudio encaminhado sem pergunta: modelo sem ferramentas, que devolve ações como botões (ZapApp.js).
+      if (!soLer && typeof ZapApp !== 'undefined' && (ZapApp.ehConversa(v.anexos) || (!msg && ZapApp.soAudio(v.anexos)))) { doZap = ZapApp.analisar(v.anexos, msg); resp = doZap.texto; }
+      if (!resp && msg && !soLer) { try { resp = Conciliacao.executar(msg, v.anexos); financeira = !!resp; } catch (eC) { resp = null; } }
       var uid = soLer ? null : _uid(email), h = _historico(uid);
       if (!resp) {
         if (corpo.economico === true) { try { Gemini.preferirModelo(PropertiesService.getScriptProperties().getProperty('ECO_MODELO') || 'gemini-3.5-flash-lite'); } catch (eM) {} }
@@ -121,6 +123,7 @@ var AnexosApp = (function () {
           _persistirTurno(uid, h.conversaId, msg || '(anexo)', v.anexos[0], { miniaturas: _miniaturasValidas(v.anexos), resposta: financeira ? '[conferência da caderneta por imagem]' : resp });
         } catch (eP) {}
       }
+      if (doZap) resp = ZapApp.empacotar(doZap, corpo.cartoes === true);
       if (rid) { try { cache.put(rid, resp, 600); } catch (eK) { cache.remove(rid); } }
       _evento(true, Date.now() - t0, v.anexos.length + ' anexo(s) [' + tipos + '] · ' + resp.length + ' car.' + (corpo.economico === true ? ' · econômico' : '') + (soLer ? ' · só leitura' : ''));
       return resp;

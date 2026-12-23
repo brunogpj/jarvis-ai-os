@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
             i.removeExtra("chat"); estado.aba = 0
             val app = applicationContext
             Historico.add(app, true, frase)
-            Thread { Historico.add(app, false, Conversa.perguntarR(app, frase, System.currentTimeMillis().toString(), cartoes = true).texto) }.start()
+            Thread { Historico.add(app, false, Conversa.perguntarR(app, frase, System.currentTimeMillis().toString(), cartoes = true, externo = true).texto) }.start()
         }
         // Modo viagem por ADB: --ez viagem true|false [--ei velteste <km/h> --ei limteste <km/h>] (a velocidade simulada permite testar sem dirigir; -1 volta ao GPS)
         if (i.hasExtra("velteste")) { Viagem.simulada = i.getIntExtra("velteste", -1); i.removeExtra("velteste") }

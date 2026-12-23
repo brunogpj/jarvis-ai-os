@@ -3551,6 +3551,15 @@ function doPost(e) {
       } catch (eLv) { _outLv = { ok: false, erro: eLv.message }; }
       return ContentService.createTextOutput(JSON.stringify(_outLv)).setMimeType(ContentService.MimeType.JSON);
     }
+    // WHATSAPP PELO APP (22/12): toque num botão de ação (agenda/tarefa) e telefone de um contato para abrir a conversa com o texto pronto.
+    if (body && (body.action === "android_acao" || body.action === "android_contato")) {
+      var _tkZp = PropertiesService.getScriptProperties().getProperty('ANDROID_API_TOKEN'), _outZp;
+      if (!body.token || !_tkZp || body.token !== _tkZp) return json({ ok: false, erro: 'não autorizado' });
+      try { _outZp = body.action === "android_acao" ? ZapApp.executarAcao(body) : ZapApp.contato(String(body.nome || '').substring(0, 80)); }
+      catch (eZp) { _outZp = { ok: false, mensagem: 'Não consegui agora. Tente de novo.', erro: eZp.message }; }
+      return json(_outZp);
+    }
+
     if (body && body.action === "android_conversa") {
       var _spCv = PropertiesService.getScriptProperties(), _tkCv = _spCv.getProperty('ANDROID_API_TOKEN');
       if (!body.token || !_tkCv || body.token !== _tkCv) return ContentService.createTextOutput("Erro: Não autorizado").setMimeType(ContentService.MimeType.TEXT);

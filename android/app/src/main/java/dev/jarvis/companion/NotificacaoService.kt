@@ -37,14 +37,15 @@ class NotificacaoService : NotificationListenerService() {
     }
 
     override fun onListenerConnected() {
-        ligada = true; Saude.escutaLigada(this)
+        ligada = true; instancia = this; Saude.escutaLigada(this)
+        lerAbertas()
         Config.evento(this, "notificações: escuta ligada")
         exec.execute { atualizarConfig(this) }
         if (!sondando) { sondando = true; relogio.post(sonda) }
     }
 
     override fun onListenerDisconnected() {
-        ligada = false; Saude.escutaCaiu(this)
+        ligada = false; instancia = null; Saude.escutaCaiu(this)
         Config.evento(this, "notificações: escuta DESLIGADA pelo sistema")
         sondando = false; relogio.removeCallbacks(sonda)
         super.onListenerDisconnected()
@@ -56,6 +57,7 @@ class NotificacaoService : NotificationListenerService() {
         val flags = n.notification.flags
         if (flags and Notification.FLAG_GROUP_SUMMARY != 0 || flags and Notification.FLAG_ONGOING_EVENT != 0) return
         val ctx = applicationContext
+        if (n.packageName in Zap.PACOTES) exec.execute { try { Zap.chegou(ctx, n) } catch (e: Exception) { Config.evento(ctx, "whatsapp: falha ao ler (" + e.javaClass.simpleName + ")") } }
         exec.execute {
             if (!configPronta(ctx)) atualizarConfig(ctx)
             val apps = apps(ctx)
@@ -71,6 +73,14 @@ class NotificacaoService : NotificationListenerService() {
         }
     }
 
+    /** WhatsApp: as notificações que já estavam na tela (app reaberto, leitura recém-ligada ou conversa recém-liberada). */
+    fun lerAbertas() { exec.execute { try { activeNotifications?.filter { it.packageName in Zap.PACOTES && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }?.forEach { Zap.chegou(applicationContext, it) } } catch (_: Exception) {} } }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?, r: RankingMap?, motivo: Int) {
+        val n = sbn ?: return
+        if (n.packageName in Zap.PACOTES) exec.execute { Zap.saiu(applicationContext, n.key, motivo == REASON_APP_CANCEL) }      // o próprio WhatsApp tirou = conversa lida
+    }
+
     private fun rotuloDe(ctx: android.content.Context, pacote: String): String = try {
         ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pacote, 0)).toString()
     } catch (e: PackageManager.NameNotFoundException) { pacote }
@@ -78,6 +88,7 @@ class NotificacaoService : NotificationListenerService() {
     companion object {
         /** true enquanto o sistema mantém o serviço ligado (some junto com o processo; o sistema religa e volta a true). */
         @Volatile var ligada = false
+        @Volatile var instancia: NotificacaoService? = null
 
         /** Nome do app como o servidor o conhece; volta o próprio pacote quando o Android esconde o app (ver rotuloDe). */
         fun rotuloPublico(ctx: android.content.Context, pacote: String): String = try {

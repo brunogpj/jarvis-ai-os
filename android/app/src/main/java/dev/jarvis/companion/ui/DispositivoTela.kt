@@ -197,6 +197,7 @@ fun DispositivoTela(estado: EstadoApp, modifier: Modifier = Modifier) {
             }
         }
 
+        CartaoWhatsApp(tick)
         CercaGeografica()
         CartaoViagem(tick)
 

@@ -139,7 +139,7 @@ class FalaService : Service() {
                         .map { it.get() }
                 } finally { pool.shutdown() }
                 texto = rs.joinToString(" ") { it.texto.trim().let { r -> if (r.endsWith(".") || r.endsWith("?") || r.endsWith("!")) r else "$r." } }
-                Conversa.respostaReal = rs.any { it.real }
+                Conversa.respostaReal = rs.any { it.real }; Conversa.respostaPrivada = rs.any { it.privada }
             }
             Config.evento(this, "conversa: resposta de ${texto.length} caracteres em ${(System.currentTimeMillis() - t0) / 1000} s")
             Config.estado(this).edit().putString("ultima_resposta", texto.take(600)).apply()
@@ -148,7 +148,7 @@ class FalaService : Service() {
             // Voz do Jarvis: o servidor sintetiza e manda o áudio por push (toca depois que esta tarefa termina, a fila é de uma thread só).
             // Resposta curta (hora, saldo) sai na hora pela voz do celular, ajustada para soar como o Jarvis; a premium soma uns 13 s
             // de síntese e só vale a espera para respostas longas, que o dono para para ouvir (mesma regra do MacroDroid).
-            if (Conversa.respostaReal && texto.length > LIMITE_CURTA && Conversa.vozPremium(this, texto)) {
+            if (Conversa.respostaReal && !Conversa.respostaPrivada && texto.length > LIMITE_CURTA && Conversa.vozPremium(this, texto)) {
                 Config.evento(this, "conversa: voz do Jarvis pedida ao servidor")
                 FalaEstado.premium = true; FalaEstado.fase = FalaEstado.FALANDO      // a tela mostra a resposta e fecha sozinha
                 return

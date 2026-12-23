@@ -12,8 +12,8 @@ android {
         applicationId = "dev.jarvis.companion"
         minSdk = 26          // Android 8.0; o Redmi do dono roda Android 13
         targetSdk = 34
-        versionCode = 62
-        versionName = "0.20.1-local"
+        versionCode = 63
+        versionName = "0.21.0-local"
     }
 
     buildTypes {

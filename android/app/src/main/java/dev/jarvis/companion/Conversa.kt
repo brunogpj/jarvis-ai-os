@@ -22,7 +22,7 @@ object Conversa {
      * por mensagem e respondia só a última (08/11/2026). Divide nos começos de pergunta conhecidos; com menos de duas, devolve a frase inteira.
      * "me diga" / "e" / "ou" de ligação ficam de fora de cada parte.
      */
-    // Sem regex de propósito: o Android usa o motor ICU, que recusa flags como (?U) (o app travou com isso em 08/11) e trata o  de
+    // Sem regex de propósito: o Android usa o motor ICU, que recusa flags como (?U) (o app travou com isso em 08/11) e trata o \b de
     // forma diferente do Java do computador. A varredura abaixo confere letra por letra e dá o mesmo resultado nos dois.
     private val COMECOS = listOf("que horas", "que dia", "quantos", "quantas", "quanto", "quais", "qual", "o que", "quando")
     private val LIGACOES = listOf(" e", " ou", " também")
@@ -53,6 +53,7 @@ object Conversa {
 
     fun dividir(frase: String): List<String> {
         val s = frase.trim()
+        if (Zap.ehPedido(s)) return listOf(s)
         val pos = inicios(s)
         if (pos.size < 2) return listOf(s)
         val partes = pos.mapIndexed { k, ini -> semLigacaoNoFim(s.substring(ini, if (k + 1 < pos.size) pos[k + 1] else s.length)) }
@@ -62,17 +63,22 @@ object Conversa {
 
     /** Verdadeiro quando o último texto devolvido é uma resposta do Jarvis (e não um aviso de falha do próprio app). */
     @Volatile var respostaReal = false
+    /** Conteúdo do WhatsApp: falado só pela voz do celular, para não virar arquivo de áudio no Drive. */
+    @Volatile var respostaPrivada = false
 
     /** Resposta + se veio de verdade do Jarvis (e não é um aviso de falha do próprio app). Sem estado compartilhado: serve para chamadas em paralelo. */
-    data class Resposta(val texto: String, val real: Boolean)
+    data class Resposta(val texto: String, val real: Boolean, val privada: Boolean = false)
 
     fun perguntar(ctx: Context, pergunta: String, rid: String): String {
         val r = perguntarR(ctx, pergunta, rid)
         respostaReal = r.real
+        respostaPrivada = r.privada
         return r.texto
     }
 
-    fun perguntarR(ctx: Context, pergunta: String, rid: String, botao: Boolean = false, cartoes: Boolean = false, economico: Boolean = false, anexos: List<Anexo> = emptyList(), soLer: Boolean = false): Resposta {
+    fun perguntarR(ctx: Context, pergunta: String, rid: String, botao: Boolean = false, cartoes: Boolean = false, economico: Boolean = false, anexos: List<Anexo> = emptyList(), soLer: Boolean = false, externo: Boolean = false): Resposta {
+        // WhatsApp pelo celular (0.21): resolvido aqui. `externo` = frase vinda de um Intent (qualquer app pode mandar um): nunca envia mensagem.
+        if (!botao && !externo && anexos.isEmpty()) { try { Zap.tratar(ctx, pergunta, rid, cartoes, economico) } catch (e: Exception) { Config.evento(ctx, "whatsapp: falha (${e.javaClass.simpleName})"); null }?.let { return it } }
         val url = Config.url(ctx)
         val token = Config.token(ctx)
         if (url == null || token == null) return Resposta("O aplicativo ainda não está pareado com o Jarvis.", false)

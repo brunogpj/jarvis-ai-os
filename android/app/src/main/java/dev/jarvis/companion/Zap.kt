@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
  * WhatsApp pelo próprio celular (0.21, 22/12/2026), sem robô e sem número conectado: lê as notificações das conversas que o dono LIBEROU e
  * responde pelo botão "Responder" da própria notificação, sempre com o "sim" dele.
  *
- * PRIVACIDADE: desligado por padrão. Ligado, o app anota só o NOME de quem notificou, para o dono escolher; o texto só é guardado das
+ * PRIVACIDADE: desligado por padrão. Ligado, o app anota só o NOME de quem notificou e avisa com ele; o texto só é guardado das
  * conversas marcadas, num arquivo do app, por 48 h e até 100 mensagens cada. Nada sai do celular sozinho: só o que ele pede para resumir vai
  * ao Jarvis, naquele momento. Mensagem de voz, foto e conversa silenciada não aparecem aqui (a notificação não traz): para isso há o Compartilhar.
  */
@@ -30,8 +30,14 @@ object Zap {
     private const val MAX_POR_CONVERSA = 100
     private val trava = Any()
 
+    /** O app do WhatsApp ou, só no ensaio por ADB (app de depuração + `--ez zapteste true`), o `cmd notification post` do próprio cabo. */
+    fun ehZap(ctx: Context, pacote: String) = pacote in PACOTES || (pacote == "com.android.shell" && Config.estado(ctx).getBoolean("zap_teste", false))
+
     private class Botao(val chave: String, val acao: Notification.Action, val pacote: String)
     private val botoes = ConcurrentHashMap<String, Botao>()       // conversa → "Responder" da notificação que está na tela agora
+
+    private val naTela = ConcurrentHashMap<String, String>()     // chave da notificação aberta → conversa (só o nome), liberada ou não
+    private val ultimoTs = ConcurrentHashMap<String, Long>()     // conversa não liberada → hora da última mensagem avisada (o WhatsApp republica a mesma notificação)
 
     private class Proposta(val nome: String, val texto: String, val em: Long)
     @Volatile private var proposta: Proposta? = null
@@ -47,9 +53,21 @@ object Zap {
     fun permitidas(ctx: Context): Set<String> = Config.estado(ctx).getStringSet("zap_permitidas", emptySet())!!.toSet()
     fun permitir(ctx: Context, nome: String, sim: Boolean) {
         val s = permitidas(ctx).toMutableSet(); if (sim) s.add(nome) else s.remove(nome)
-        Config.estado(ctx).edit().putStringSet("zap_permitidas", s).apply()
+        val mudas = mudas(ctx).toMutableSet().apply { remove(nome) }
+        Config.estado(ctx).edit().putStringSet("zap_permitidas", s).putStringSet("zap_mudas", mudas).apply()
+        Config.evento(ctx, "whatsapp: conversa " + if (sim) "liberada" else "retirada")
         if (!sim) synchronized(trava) { val o = ler(ctx); o.remove(nome); gravar(ctx, o) } else NotificacaoService.instancia?.lerAbertas()
     }
+    /** Tira a conversa de tudo (lista, permissão e mensagens guardadas): limpa o ensaio por ADB. */
+    fun esquecer(ctx: Context, nome: String) {
+        permitir(ctx, nome, false)
+        synchronized(trava) { val v = try { JSONObject(Config.estado(ctx).getString("zap_vistas", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }; v.remove(nome); Config.estado(ctx).edit().putString("zap_vistas", v.toString()).apply() }
+    }
+
+    private fun mudas(ctx: Context): Set<String> = Config.estado(ctx).getStringSet("zap_mudas", emptySet())!!.toSet()
+    /** "Não avisar": vale para a conversa não liberada; liberar depois volta a avisar. */
+    fun calar(ctx: Context, nome: String) { Config.estado(ctx).edit().putStringSet("zap_mudas", mudas(ctx) + nome).apply(); Config.evento(ctx, "whatsapp: conversa sem aviso") }
+
     /** Conversas que já notificaram, a mais recente primeiro (só o nome). */
     fun vistas(ctx: Context): List<String> = try {
         val o = JSONObject(Config.estado(ctx).getString("zap_vistas", "{}") ?: "{}")
@@ -58,9 +76,10 @@ object Zap {
 
     // ---------- notificações ----------
     fun chegou(ctx: Context, sbn: StatusBarNotification, avisar: Boolean = false) {
-        if (sbn.packageName !in PACOTES || !ligado(ctx)) return
+        if (!ehZap(ctx, sbn.packageName) || !ligado(ctx)) return
         val n = sbn.notification
-        val estilo = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) ?: return      // sem isso é backup, chamada etc.
+        val estilo = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
+        if (estilo == null) { if (avisar) Config.evento(ctx, "whatsapp: notificação que não é conversa (${n.channelId.orEmpty().substringBefore('@').take(30)})"); return }      // backup, chamada, "verificando mensagens"
         val grupo = estilo.isGroupConversation
         val nome = ZapFrases.nomeConversa((estilo.conversationTitle ?: n.extras.getCharSequence(Notification.EXTRA_TITLE) ?: "").toString(), grupo)
         if (nome.isBlank() || nome.equals("WhatsApp", true)) return
@@ -70,7 +89,14 @@ object Zap {
             while (v.length() > 60) v.remove(v.keys().asSequence().minByOrNull { v.optLong(it) } ?: break)
             Config.estado(ctx).edit().putString("zap_vistas", v.toString()).apply()
         }
-        if (nome !in permitidas(ctx)) return
+        naTela[sbn.key] = nome
+        if (nome !in permitidas(ctx)) {
+            // 23/12: o app ficava mudo aqui e parecia quebrado. Sem ler o texto, avisa só o nome e oferece liberar.
+            val ts = estilo.messages.filter { it.person != null }.maxOfOrNull { it.timestamp } ?: 0L
+            val antes = ultimoTs.put(nome, maxOf(ts, ultimoTs[nome] ?: 0L))
+            if (avisar && ts > (antes ?: (System.currentTimeMillis() - 600_000L)) && nome !in mudas(ctx)) ZapAviso.oferecer(ctx, nome, grupo)
+            return
+        }
         n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }?.let { botoes[nome] = Botao(sbn.key, it, sbn.packageName) }
         val novas = ArrayList<String>()
         synchronized(trava) {
@@ -89,8 +115,8 @@ object Zap {
     }
 
     fun saiu(ctx: Context, chave: String, lida: Boolean) {
-        val nome = botoes.entries.firstOrNull { it.value.chave == chave }?.key ?: return
-        botoes.remove(nome)
+        val nome = naTela.remove(chave) ?: return
+        if (botoes[nome]?.chave == chave) botoes.remove(nome)
         if (lida) { marcarLida(ctx, nome); ZapAviso.lida(ctx, nome) }
     }
 
@@ -130,11 +156,13 @@ object Zap {
         when (p) {
             is ZapFrases.Pedido.Quem -> {
                 if (!on) return if (ZapFrases.citaZap(frase)) fala("A leitura do WhatsApp está desligada. Ligue em Dispositivo, no cartão WhatsApp, e escolha as conversas.") else null
-                if (livres.isEmpty()) return fala("Ainda não há conversa liberada. Escolha em Dispositivo, no cartão WhatsApp.")
+                val outras = naTela.values.distinct().filter { it !in livres }.take(6).map { ZapFrases.falado(it) }
+                val fora = if (outras.isEmpty()) "" else " Também há mensagem de " + outras.joinToString(", ") + ", que você ainda não liberou para eu ler."
+                if (livres.isEmpty()) return fala(if (outras.isEmpty()) "Nenhuma mensagem na tela e nenhuma conversa liberada ainda. Quando chegar uma, toque em Liberar e resumir no meu aviso." else fora.trim().replaceFirst("Também há", "Há"))
                 val o = synchronized(trava) { ler(ctx) }
                 val l = o.keys().asSequence().mapNotNull { k -> val a = o.getJSONArray(k); val n = (0 until a.length()).count { a.getJSONObject(it).optBoolean("nova") }; if (n > 0 && k in livres) k to n else null }.sortedByDescending { it.second }.toList()
-                if (l.isEmpty()) return fala("Nenhuma mensagem nova nas conversas que você liberou.")
-                return fala("Mensagens novas: " + l.take(8).joinToString("; ") { "${it.first}, ${it.second}" } + ". Quer que eu resuma alguma? Diga: resume a conversa de ${l[0].first}.")
+                if (l.isEmpty()) return fala("Nenhuma mensagem nova nas conversas que você liberou.$fora")
+                return fala("Mensagens novas: " + l.take(8).joinToString("; ") { "${ZapFrases.falado(it.first)}, ${it.second}" } + ".$fora Quer que eu resuma alguma? Diga: resume a conversa de ${ZapFrases.falado(l[0].first)}.")
             }
             is ZapFrases.Pedido.Resumir -> {
                 val c = ZapFrases.casar(p.nome, livres)
@@ -157,6 +185,8 @@ object Zap {
             }
         }
     }
+
+    fun temMensagens(ctx: Context, nome: String) = synchronized(trava) { (ler(ctx).optJSONArray(nome)?.length() ?: 0) > 0 }
 
     /** Mensagens guardadas e, com a pasta de áudios liberada, os 3 áudios mais recentes. */
     fun resumir(ctx: Context, nome: String, rid: String, cartoes: Boolean, economico: Boolean): Conversa.Resposta {

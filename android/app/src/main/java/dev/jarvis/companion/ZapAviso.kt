@@ -20,7 +20,7 @@ import java.util.concurrent.Executors
  * O aviso não gasta nada nem sai do celular; a conversa só vai ao Jarvis quando o dono toca em "Resumir".
  */
 object ZapAviso {
-    private const val CANAL = "whatsapp"
+    private const val CANAL = "whatsapp2"      // o Android não deixa subir a importância de um canal já criado
     private val falou = ConcurrentHashMap<String, Long>()
     private val soAviso: MutableSet<Int> = ConcurrentHashMap.newKeySet()      // ainda sem resumo: some quando ele lê no WhatsApp
     private val exec = Executors.newSingleThreadExecutor()
@@ -32,11 +32,12 @@ object ZapAviso {
     private fun nm(ctx: Context) = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     private fun publicar(ctx: Context, nome: String, texto: String, vararg botoes: Pair<String, String>, extra: String = "") {
-        // sem som: o WhatsApp já tocou o dele
-        nm(ctx).createNotificationChannel(NotificationChannel(CANAL, "WhatsApp pelo Jarvis", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null); lockscreenVisibility = Notification.VISIBILITY_PRIVATE })
+        // desce no topo da tela com os botões à mostra (recolhido na gaveta, eles ficavam atrás da seta); sem som: o WhatsApp já tocou o dele
+        nm(ctx).createNotificationChannel(NotificationChannel(CANAL, "WhatsApp pelo Jarvis", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); lockscreenVisibility = Notification.VISIBILITY_PRIVATE })
+        nm(ctx).deleteNotificationChannel("whatsapp")
         val id = nid(nome)
         val b = Notification.Builder(ctx, CANAL).setSmallIcon(android.R.drawable.ic_dialog_email).setContentTitle("WhatsApp · $nome").setContentText(texto.take(300))
-            .setStyle(Notification.BigTextStyle().bigText(texto.take(1500))).setAutoCancel(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setStyle(Notification.BigTextStyle().bigText(texto.take(1500))).setAutoCancel(true).setOnlyAlertOnce(texto.endsWith("…")).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(PendingIntent.getActivity(ctx, id, Intent(ctx, MainActivity::class.java).putExtra("aba", 0).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         botoes.forEachIndexed { k, (rotulo, op) ->
             val i = Intent(ctx, AcaoZap::class.java).putExtra("nome", nome).putExtra("op", op).putExtra("texto", extra)
@@ -52,8 +53,20 @@ object ZapAviso {
         soAviso.add(nid(nome))
         publicar(ctx, nome, (if (grupo) "Chegou $oque no grupo." else "$nome mandou $oque.") + "\nToque em Resumir para eu ler" + (if (audios > 0) " e ouvir" else "") + " e sugerir uma resposta.", "Resumir" to "resumir")
         Config.evento(ctx, "whatsapp: aviso mostrado (${textos.size} nova(s), $audios áudio(s))")
-        if (!grupo && podeFalar(ctx, nome)) { falou[nome] = System.currentTimeMillis(); UltimaFala.repetir(ctx, "$nome mandou $oque no WhatsApp.") }
+        if (!grupo && podeFalar(ctx, nome)) { falou[nome] = System.currentTimeMillis(); falarDepois(ctx, ZapFrases.falado(nome).replaceFirstChar { it.uppercase() } + " mandou $oque no WhatsApp.") }
     }
+
+    /** Conversa ainda não liberada: só o nome, sem abrir o texto. Grupo é oferecido uma vez só, para não virar barulho. */
+    fun oferecer(ctx: Context, nome: String, grupo: Boolean) {
+        if (grupo) { val e = Config.estado(ctx); val ja = e.getStringSet("zap_oferecidos", emptySet())!!; if (nome in ja) return; e.edit().putStringSet("zap_oferecidos", ja + nome).apply() }
+        soAviso.add(nid(nome))
+        publicar(ctx, nome, (if (grupo) "Chegou mensagem no grupo." else "Chegou mensagem de $nome.") + "\nEu ainda não leio esta conversa. Quer liberar?", "Liberar e resumir" to "liberar", "Não avisar" to "calar")
+        Config.evento(ctx, "whatsapp: aviso mostrado (conversa não liberada)")
+        if (!grupo && podeFalar(ctx, nome)) { falou[nome] = System.currentTimeMillis(); falarDepois(ctx, ZapFrases.falado(nome).replaceFirstChar { it.uppercase() } + " mandou mensagem no WhatsApp.") }
+    }
+
+    /** A notificação "Jarvis falando" sobe por cima do aviso: dá 5 s para ele ver os botões antes. */
+    private fun falarDepois(ctx: Context, frase: String) { android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ UltimaFala.repetir(ctx, frase) }, 5000) }
 
     /** Só o nome e o tipo, nunca o conteúdo: pode haver gente por perto. */
     private fun podeFalar(ctx: Context, nome: String): Boolean {
@@ -69,11 +82,16 @@ object ZapAviso {
     fun toque(ctx: Context, nome: String, op: String, texto: String) {
         soAviso.remove(nid(nome))
         if (op == "cancelar") { nm(ctx).cancel(nid(nome)); return }
+        if (op == "calar") { nm(ctx).cancel(nid(nome)); Zap.calar(ctx, nome); return }
         if (op == "confirmar") { publicar(ctx, nome, "Enviar para $nome?\n\n\"$texto\"", "Enviar" to "enviar", "Cancelar" to "cancelar", extra = texto); return }
         publicar(ctx, nome, if (op == "enviar") "Enviando…" else "Lendo a conversa…")
         exec.execute {
             try {
                 if (op == "enviar") { publicar(ctx, nome, Zap.responder(ctx, nome, texto)); return@execute }
+                if (op == "liberar") {
+                    Zap.permitir(ctx, nome, true); NotificacaoService.instancia?.lerAbertasJa()
+                    if (!Zap.temMensagens(ctx, nome)) { publicar(ctx, nome, "Conversa liberada. A mensagem já saiu das notificações; aviso e leio a partir da próxima."); return@execute }
+                }
                 val r = Zap.resumir(ctx, nome, System.currentTimeMillis().toString(), cartoes = true, economico = false)
                 val c = Zap.cartao(r.texto)
                 if (r.real) { Historico.add(ctx, true, "Resume a conversa de $nome no WhatsApp"); Historico.add(ctx, false, r.texto) }

@@ -55,4 +55,11 @@ class ZapFrasesTest {
         assertTrue(ZapFrases.ehSim("Sim.")); assertTrue(ZapFrases.ehNao("Não"))
         for (f in listOf("sim, mas muda para 20 minutos", "acho que sim", "sim não sei")) assertEquals(f, false, ZapFrases.ehSim(f))
     }
+
+    @Test fun contatoNaoSalvoViraOFinalDoNumero() {
+        assertEquals("o número final 1234", ZapFrases.falado("+55 31 90000-1234"))
+        assertEquals("Maria", ZapFrases.falado("Maria"))
+        assertEquals("Turma 2026", ZapFrases.falado("Turma 2026"))
+        assertEquals(listOf("+55 31 90000-1234"), ZapFrases.casar("número final 1234", listOf("+55 31 90000-1234", "Maria")))
+    }
 }

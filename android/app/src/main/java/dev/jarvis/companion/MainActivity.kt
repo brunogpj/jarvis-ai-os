@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
         }
         // Ouvir de novo a última fala por ADB (só repete o que o próprio Jarvis já falou): --ez repetir true
         if (i.getBooleanExtra("repetir", false)) { UltimaFala.repetir(this); i.removeExtra("repetir") }
+        // Ensaio do aviso do WhatsApp sem mensagem de verdade: --ez zapteste true aceita `adb shell cmd notification post -S messaging …`; false desliga.
+        if (i.hasExtra("zapteste")) { val on = i.getBooleanExtra("zapteste", false); Config.estado(this).edit().putBoolean("zap_teste", on).apply(); if (!on) Zap.esquecer(this, "Fulana Teste"); i.removeExtra("zapteste") }
         // Chat ESCRITO por ADB (o MIUI bloqueia digitar por ADB): --es chat "frase". Mesmo caminho do campo de texto, com os cartões de fotos/vídeos.
         i.getStringExtra("chat")?.let { frase ->
             i.removeExtra("chat"); estado.aba = 0

@@ -96,7 +96,7 @@ fun CartaoWhatsApp(tick: Int) {
     val vistas = remember(tick, ligado, livres) { Zap.vistas(ctx).sortedByDescending { it in livres } }
     val cores = SwitchDefaults.colors(checkedTrackColor = Paleta.Destaque, checkedThumbColor = Paleta.Fundo, uncheckedTrackColor = Paleta.CartaoAlto, uncheckedThumbColor = Paleta.Secundario, uncheckedBorderColor = Paleta.Borda)
     Cartao("WhatsApp", selo = if (!ligado) "Desligado" else if (livres.isEmpty()) "Escolha as conversas" else "${livres.size} liberada" + if (livres.size > 1) "s" else "", seloBom = ligado && livres.isNotEmpty()) {
-        Text("Avisa quando chega mensagem, resume e responde com o seu \"sim\". Só das conversas que você marcar, e o texto fica no celular por 48 horas; vai ao Jarvis quando você pede um resumo.", style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
+        Text("Avisa quem mandou mensagem. Só lê, resume e responde (com o seu \"sim\") as conversas que você liberar; o texto fica no celular por 48 horas e vai ao Jarvis quando você pede um resumo. Conversa arquivada ou silenciada não notifica, então não chega aqui.", style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Ler notificações", style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto, modifier = Modifier.weight(1f))
             Switch(checked = ligado, onCheckedChange = { ligado = it; Zap.ligar(ctx, it) }, colors = cores)

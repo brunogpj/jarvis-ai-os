@@ -68,7 +68,7 @@ object ZapFrases {
 
     /** Conversas cujo nome contém todas as palavras ditas; nome igual ganha. "Maria" não casa "Mariana". */
     fun casar(dito: String, nomes: Collection<String>): List<String> {
-        val alvo = palavras(dito).filter { it !in setOf("o", "a", "do", "da", "de", "grupo") }
+        val alvo = palavras(dito).filter { it !in setOf("o", "a", "do", "da", "de", "grupo", "numero", "final", "nao", "salvo") }
         if (alvo.isEmpty()) return emptyList()
         val l = nomes.filter { n -> val w = palavras(n); alvo.all { it in w } }
         return l.filter { palavras(it) == palavras(dito) }.ifEmpty { l }
@@ -82,6 +82,12 @@ object ZapFrases {
     private val NAO = setOf("nao", "cancela", "nao envia", "nao manda", "deixa", "deixa pra la", "esquece", "nao precisa")
     fun ehSim(s: String) = palavras(s).joinToString(" ") in SIM
     fun ehNao(s: String) = palavras(s).joinToString(" ") in NAO
+
+    /** Contato não salvo chega como "+55 31 99999-1234": em voz alta, "o número final 1234" (que `casar` também entende). */
+    fun falado(nome: String): String {
+        val d = nome.filter { it.isDigit() }
+        return if (d.length >= 8 && nome.none { it.isLetter() }) "o número final " + d.takeLast(4) else nome
+    }
 
     /** "Família (3 mensagens)" → "Família"; "Família: Ana" fica com o grupo quando `grupo`. */
     fun nomeConversa(titulo: String, grupo: Boolean): String {

@@ -57,7 +57,7 @@ class NotificacaoService : NotificationListenerService() {
         val flags = n.notification.flags
         if (flags and Notification.FLAG_GROUP_SUMMARY != 0 || flags and Notification.FLAG_ONGOING_EVENT != 0) return
         val ctx = applicationContext
-        if (n.packageName in Zap.PACOTES) exec.execute { try { Zap.chegou(ctx, n, avisar = true) } catch (e: Exception) { Config.evento(ctx, "whatsapp: falha ao ler (" + e.javaClass.simpleName + ")") } }
+        if (Zap.ehZap(ctx, n.packageName)) exec.execute { try { Zap.chegou(ctx, n, avisar = true) } catch (e: Exception) { Config.evento(ctx, "whatsapp: falha ao ler (" + e.javaClass.simpleName + ")") } }
         exec.execute {
             if (!configPronta(ctx)) atualizarConfig(ctx)
             val apps = apps(ctx)
@@ -74,11 +74,13 @@ class NotificacaoService : NotificationListenerService() {
     }
 
     /** WhatsApp: as notificações que já estavam na tela (app reaberto, leitura recém-ligada ou conversa recém-liberada). */
-    fun lerAbertas() { exec.execute { try { activeNotifications?.filter { it.packageName in Zap.PACOTES && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }?.forEach { Zap.chegou(applicationContext, it) } } catch (_: Exception) {} } }
+    fun lerAbertas() { exec.execute { lerAbertasJa() } }
+    /** A mesma leitura, já na thread de quem chama: "Liberar e resumir" precisa das mensagens guardadas antes do resumo. */
+    fun lerAbertasJa() { try { activeNotifications?.filter { Zap.ehZap(applicationContext, it.packageName) && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }?.forEach { Zap.chegou(applicationContext, it) } } catch (e: Exception) { Config.evento(applicationContext, "whatsapp: leitura das abertas falhou (${e.javaClass.simpleName})") } }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?, r: RankingMap?, motivo: Int) {
         val n = sbn ?: return
-        if (n.packageName in Zap.PACOTES) exec.execute { Zap.saiu(applicationContext, n.key, motivo == REASON_APP_CANCEL) }      // o próprio WhatsApp tirou = conversa lida
+        if (Zap.ehZap(applicationContext, n.packageName)) exec.execute { Zap.saiu(applicationContext, n.key, motivo == REASON_APP_CANCEL) }      // o próprio WhatsApp tirou = conversa lida
     }
 
     private fun rotuloDe(ctx: android.content.Context, pacote: String): String = try {

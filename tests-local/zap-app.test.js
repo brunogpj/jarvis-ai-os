@@ -82,3 +82,21 @@ test('teto de gasto atingido: diz o motivo, não chama o modelo', () => {
   const s = sb({ esgotado: true });
   assert.match(s.AnexosApp.responder({ message: '', anexos: [CONVERSA] }, 'd'), /teto de gasto/); assert.strictEqual(s._gemini.length, 0);
 });
+
+test('áudio leva os primeiros nomes da agenda como dica de grafia; conversa escrita não leva, e agenda fora do ar não derruba', () => {
+  const a = { tipo: 'inline', nome: 'PTT.opus', mimeType: 'audio/ogg', data: 'QUJD' }, dica = s => s._gemini[0].p.contents[0].parts[0].text;
+  let s = sb(); s.Contatos.primeirosNomes = () => ['Jussara', 'Wanderley']; s.ZapApp.analisar([a], ''); assert.match(dica(s), /NÃO force.*Jussara, Wanderley\./);
+  s = sb(); s.Contatos.primeirosNomes = () => ['Jussara']; s.ZapApp.analisar([CONVERSA], ''); assert.doesNotMatch(dica(s), /Jussara/);
+  s = sb(); s.Contatos.primeirosNomes = () => { throw new Error('x'); }; assert.ok(s.ZapApp.analisar([a], '').texto);
+});
+
+test('primeirosNomes: agenda inteira, sem sobrenome, sem número, mais repetidos primeiro; falha da API devolve vazio', () => {
+  const s = makeSandbox({}), nome = n => ({ names: [{ displayName: n }] }), urls = [];
+  loadGasFile('Contatos.js', s);
+  s.CacheService = { getScriptCache: () => ({ get: () => null, put: () => {} }) }; s.ScriptApp = { getOAuthToken: () => 't' };
+  s.UrlFetchApp = { fetch: u => { urls.push(u); const p2 = u.indexOf('pageToken') !== -1; return { getResponseCode: () => 200, getContentText: () => JSON.stringify(p2 ? { connections: [nome('JUSSARA Lima'), nome('Zé 2')] } : { connections: [nome('Ana Souza'), nome('jussara Reis'), nome('190 Polícia'), nome('😀 Bia'), {}], nextPageToken: 'x' }) }; } };
+  assert.deepStrictEqual(Array.from(s.Contatos.primeirosNomes()), ['Jussara', 'Ana']);
+  assert.strictEqual(urls.length, 2); assert.ok(urls.every(u => /personFields=names(&|$)/.test(u)), 'só pede o nome');
+  s.UrlFetchApp = { fetch: () => ({ getResponseCode: () => 500, getContentText: () => 'x' }) };
+  assert.deepStrictEqual(Array.from(s.Contatos.primeirosNomes()), []);
+});

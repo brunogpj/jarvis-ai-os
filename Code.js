@@ -4700,6 +4700,14 @@ function doPost(e) {
               texto: String(_it.texto || 'Toque em uma das opções.'), opcao1: String(_it.opcao1 || 'Sim'), opcao2: String(_it.opcao2 || 'Não'), modo: String(_it.modo || 'acao') });
           } catch (eIt) { saida.interativaTeste = { erro: eIt.message }; }
         }
+        // Leitura de um áudio de teste como se viesse do WhatsApp, sem guardar nem criar nada: zapAudioTeste:{base64,mime}. Dos nomes da agenda, só a quantidade.
+        if (body.zapAudioTeste) {
+          try {
+            var _tn = Date.now(), _qn = Contatos.primeirosNomes(250).length, _ta = Date.now();
+            var _za = ZapApp.analisar([{ tipo: 'inline', nome: 'teste.ogg', mimeType: String(body.zapAudioTeste.mime || 'audio/ogg'), data: String(body.zapAudioTeste.base64 || '') }], '');
+            saida.zapAudioTeste = { nomes: _qn, msNomes: _ta - _tn, ms: Date.now() - _ta, resultado: _za };
+          } catch (eZa) { saida.zapAudioTeste = { erro: eZa.message }; }
+        }
         // Cerca geográfica, só SIMULAÇÃO (não fala, não grava o estado): presencaTeste:{evento:'entrou'|'permaneceu'|'saiu', lugar?, wifi_nome?} mostra o que o servidor faria.
         if (body.presencaTeste) {
           try { var _pt = body.presencaTeste; saida.presencaTeste = _presencaPorCerca({ evento: _pt.evento, lugar: _pt.lugar || 'casa', wifi_nome: _pt.wifi_nome || '', bateria_nivel: _pt.bateria_nivel || '50', carregando: 'Desligar' }, true); }

@@ -76,10 +76,18 @@ var ZapApp = (function () {
     return l.join('\n\n');
   }
 
+  /** Dica de grafia para o áudio: primeiros nomes da agenda. Medido em 23/12: sem a dica "Jussara" virava "Juçara" em 6 de 6; com ela, 12 de 12 certos. */
+  function _dicaNomes() {
+    var n = [];
+    try { n = Contatos.primeirosNomes(250); } catch (e) {}
+    return n && n.length ? '\nNomes que PODEM ser ditos no áudio (use esta grafia quando reconhecer um deles; NÃO force nem cite um nome que não foi dito): ' + n.join(', ') + '.' : '';
+  }
+
   /** Lê a conversa. → { texto, resposta, acoes } ou lança. */
   function analisar(anexos, pergunta) {
     if (typeof GastoIA !== 'undefined' && GastoIA.esgotado()) throw new Error('O teto de gasto do Gemini no mês foi atingido; não consigo ler a conversa agora.');
-    var parts = [{ text: _instrucao(pergunta, soAudio(anexos)) }];
+    var temAudio = anexos.some(function (a) { return a.tipo === 'inline' && a.mimeType.indexOf('audio/') === 0; });
+    var parts = [{ text: _instrucao(pergunta, soAudio(anexos)) + (temAudio ? _dicaNomes() : '') }];
     anexos.forEach(function (a) {
       if (a.tipo === 'texto') parts.push({ text: '\n<<<CONTEÚDO "' + a.nome + '">>>\n' + a.texto.slice(-20000) + '\n<<<FIM>>>' });
       else { parts.push({ text: '\nArquivo "' + a.nome + '":' }); parts.push({ inlineData: { mimeType: a.mimeType, data: a.data } }); }

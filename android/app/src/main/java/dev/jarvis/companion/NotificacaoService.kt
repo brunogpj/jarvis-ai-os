@@ -78,9 +78,14 @@ class NotificacaoService : NotificationListenerService() {
     /** A mesma leitura, já na thread de quem chama: "Liberar e resumir" precisa das mensagens guardadas antes do resumo. */
     fun lerAbertasJa() { try { activeNotifications?.filter { Zap.ehZap(applicationContext, it.packageName) && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }?.forEach { Zap.chegou(applicationContext, it) } } catch (e: Exception) { Config.evento(applicationContext, "whatsapp: leitura das abertas falhou (${e.javaClass.simpleName})") } }
 
+    private var resumoLidoEm = 0L
     override fun onNotificationRemoved(sbn: StatusBarNotification?, r: RankingMap?, motivo: Int) {
         val n = sbn ?: return
-        if (Zap.ehZap(applicationContext, n.packageName)) exec.execute { Zap.saiu(applicationContext, n.key, motivo == REASON_APP_CANCEL) }      // o próprio WhatsApp tirou = conversa lida
+        if (!Zap.ehZap(applicationContext, n.packageName)) return
+        // Conversa lida = o próprio WhatsApp tirou. Ele tira o resumo do grupo, e a da conversa sai junto com o motivo "resumo cancelado" (visto em 23/12).
+        if (n.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) { if (motivo == REASON_APP_CANCEL) resumoLidoEm = System.currentTimeMillis(); return }
+        val lida = motivo == REASON_APP_CANCEL || (motivo == REASON_GROUP_SUMMARY_CANCELED && System.currentTimeMillis() - resumoLidoEm < 3000)
+        exec.execute { Zap.saiu(applicationContext, n.key, lida) }
     }
 
     private fun rotuloDe(ctx: android.content.Context, pacote: String): String = try {

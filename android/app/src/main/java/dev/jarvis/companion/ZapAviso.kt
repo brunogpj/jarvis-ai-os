@@ -76,14 +76,19 @@ object ZapAviso {
         return min in 420 until 1350 && am.ringerMode == AudioManager.RINGER_MODE_NORMAL && am.mode == AudioManager.MODE_NORMAL
     }
 
-    fun lida(ctx: Context, nome: String) { if (soAviso.remove(nid(nome))) nm(ctx).cancel(nid(nome)) }
+    fun lida(ctx: Context, nome: String) { Config.evento(ctx, "whatsapp: conversa lida no WhatsApp"); if (soAviso.remove(nid(nome))) nm(ctx).cancel(nid(nome)) }
 
     /** Toque num botão. Só enfileira: o receptor não pode esperar o servidor (ANR de 11/11). */
     fun toque(ctx: Context, nome: String, op: String, texto: String) {
         soAviso.remove(nid(nome))
         if (op == "cancelar") { nm(ctx).cancel(nid(nome)); return }
         if (op == "calar") { nm(ctx).cancel(nid(nome)); Zap.calar(ctx, nome); return }
-        if (op == "confirmar") { publicar(ctx, nome, "Enviar para $nome?\n\n\"$texto\"", "Enviar" to "enviar", "Cancelar" to "cancelar", extra = texto); return }
+        if (op == "confirmar") {
+            // O toque fecha a gaveta e a pergunta só se atualizava lá dentro, sem ninguém ver (23/12): sai e volta, para descer no topo da tela.
+            nm(ctx).cancel(nid(nome)); soAviso.add(nid(nome))      // se ele abrir a conversa no WhatsApp, a pergunta some
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ publicar(ctx, nome, "Enviar para $nome?\n\n\"$texto\"", "Enviar" to "enviar", "Cancelar" to "cancelar", extra = texto) }, 900)
+            Config.evento(ctx, "whatsapp: envio aguardando o toque em Enviar"); return
+        }
         publicar(ctx, nome, if (op == "enviar") "Enviando…" else "Lendo a conversa…")
         exec.execute {
             try {

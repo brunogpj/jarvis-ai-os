@@ -46,6 +46,11 @@ class ZapFrasesTest {
         assertEquals("Ana: loja", ZapFrases.nomeConversa("Ana: loja", false))
     }
 
+    @Test fun audio() {
+        assertTrue(ZapFrases.ehAudio("🎤 Mensagem de voz (0:05)")); assertEquals(65, ZapFrases.segundos("🎤 Mensagem de voz (1:05)"))
+        assertEquals(false, ZapFrases.ehAudio("Te mando uma mensagem de voz depois")); assertEquals(null, ZapFrases.segundos("🎤 Mensagem de voz"))
+    }
+
     @Test fun confirmacao() {
         assertTrue(ZapFrases.ehSim("Sim.")); assertTrue(ZapFrases.ehNao("Não"))
         for (f in listOf("sim, mas muda para 20 minutos", "acho que sim", "sim não sei")) assertEquals(f, false, ZapFrases.ehSim(f))

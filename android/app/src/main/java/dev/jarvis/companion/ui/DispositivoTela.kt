@@ -143,6 +143,8 @@ fun DispositivoTela(estado: EstadoApp, modifier: Modifier = Modifier) {
         // ---- Widget
         val awm = AppWidgetManager.getInstance(ctx)
         val temWidget = awm.getAppWidgetIds(ComponentName(ctx, WidgetConversa::class.java)).isNotEmpty()
+        CartaoWhatsApp(tick)
+
         Cartao("Atalhos de conversa", selo = if (temWidget) "Widget na tela" else "Sem widget", seloBom = temWidget) {
             Text("Botão de energia (assistente padrão), widget e o ícone do Jarvis abrem a escuta. Diga \"repete\" para ouvir a última fala de novo.", style = MaterialTheme.typography.bodyMedium, color = Paleta.Secundario)
             if (UltimaFala.existe(ctx)) {
@@ -197,7 +199,6 @@ fun DispositivoTela(estado: EstadoApp, modifier: Modifier = Modifier) {
             }
         }
 
-        CartaoWhatsApp(tick)
         CercaGeografica()
         CartaoViagem(tick)
 

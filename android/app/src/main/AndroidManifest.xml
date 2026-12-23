@@ -66,6 +66,7 @@
         <receiver android:name=".AcaoInterativaReceiver" android:exported="false" />
 
         <!-- Botões Sim / Não / Desfaz das notificações da caderneta. Não exportado: só as notificações do próprio app chegam aqui. -->
+        <receiver android:name=".AcaoZap" android:exported="false" />
         <receiver android:name=".AcaoNotificacao" android:exported="false" />
 
         <!-- Ao vivo (0.18): conversa em tempo real num WebView (Gemini Live por WebRTC). Não exportada. -->

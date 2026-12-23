@@ -57,7 +57,7 @@ class NotificacaoService : NotificationListenerService() {
         val flags = n.notification.flags
         if (flags and Notification.FLAG_GROUP_SUMMARY != 0 || flags and Notification.FLAG_ONGOING_EVENT != 0) return
         val ctx = applicationContext
-        if (n.packageName in Zap.PACOTES) exec.execute { try { Zap.chegou(ctx, n) } catch (e: Exception) { Config.evento(ctx, "whatsapp: falha ao ler (" + e.javaClass.simpleName + ")") } }
+        if (n.packageName in Zap.PACOTES) exec.execute { try { Zap.chegou(ctx, n, avisar = true) } catch (e: Exception) { Config.evento(ctx, "whatsapp: falha ao ler (" + e.javaClass.simpleName + ")") } }
         exec.execute {
             if (!configPronta(ctx)) atualizarConfig(ctx)
             val apps = apps(ctx)

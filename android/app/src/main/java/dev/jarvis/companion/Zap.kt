@@ -57,7 +57,7 @@ object Zap {
     } catch (_: Exception) { permitidas(ctx).toList() }
 
     // ---------- notificações ----------
-    fun chegou(ctx: Context, sbn: StatusBarNotification) {
+    fun chegou(ctx: Context, sbn: StatusBarNotification, avisar: Boolean = false) {
         if (sbn.packageName !in PACOTES || !ligado(ctx)) return
         val n = sbn.notification
         val estilo = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) ?: return      // sem isso é backup, chamada etc.
@@ -72,6 +72,7 @@ object Zap {
         }
         if (nome !in permitidas(ctx)) return
         n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }?.let { botoes[nome] = Botao(sbn.key, it, sbn.packageName) }
+        val novas = ArrayList<String>()
         synchronized(trava) {
             val o = ler(ctx); val l = o.optJSONArray(nome) ?: JSONArray()
             val ja = (0 until l.length()).map { l.getJSONObject(it).let { m -> "${m.optLong("ts")}|${m.optString("t")}" } }.toHashSet()
@@ -79,16 +80,18 @@ object Zap {
                 val t = m.text?.toString()?.trim().orEmpty().take(2000)
                 if (t.isEmpty() || !ja.add("${m.timestamp}|$t")) continue
                 l.put(JSONObject().put("ts", m.timestamp).put("de", m.person?.name?.toString() ?: "Eu").put("t", t).put("nova", m.person != null))
+                if (m.person != null) novas.add(t)
             }
             val corte = JSONArray(); for (i in maxOf(0, l.length() - MAX_POR_CONVERSA) until l.length()) corte.put(l.get(i))
             o.put(nome, corte); gravar(ctx, o)
         }
+        if (avisar) ZapAviso.chegou(ctx, nome, grupo, novas)
     }
 
     fun saiu(ctx: Context, chave: String, lida: Boolean) {
         val nome = botoes.entries.firstOrNull { it.value.chave == chave }?.key ?: return
         botoes.remove(nome)
-        if (lida) marcarLida(ctx, nome)
+        if (lida) { marcarLida(ctx, nome); ZapAviso.lida(ctx, nome) }
     }
 
     private fun marcarLida(ctx: Context, nome: String) = synchronized(trava) {
@@ -139,10 +142,7 @@ object Zap {
                     if (!on) "A leitura do WhatsApp está desligada. Você pode exportar a conversa para mim pelo Compartilhar, ou ligar em Dispositivo, no cartão WhatsApp."
                     else "\"${p.nome}\" não está entre as conversas liberadas. Libere em Dispositivo, no cartão WhatsApp, ou exporte a conversa para mim.")
                 if (c.size > 1) return fala("Qual delas: " + c.take(4).joinToString(", ") + "?")
-                val texto = comoTexto(ctx, c[0]) ?: return fala("Não tenho mensagens recentes de ${c[0]}. Guardo só o que chegou por notificação nas últimas 48 horas.")
-                Config.evento(ctx, "whatsapp: resumo pedido")
-                val r = Conversa.perguntarR(ctx, "", rid, cartoes = cartoes, economico = economico, anexos = listOf(Anexos.deTexto(Anexos.PREFIXO_CONVERSA + c[0], texto)))
-                return Conversa.Resposta(r.texto, r.real, privada = true)
+                return resumir(ctx, c[0], rid, cartoes, economico)
             }
             is ZapFrases.Pedido.Enviar -> {
                 val c = ZapFrases.casar(p.nome, livres)
@@ -158,14 +158,30 @@ object Zap {
         }
     }
 
-    private fun comoTexto(ctx: Context, nome: String): String? {
-        val l = synchronized(trava) { ler(ctx).optJSONArray(nome) } ?: return null
+    /** Mensagens guardadas e, com a pasta de áudios liberada, os 3 áudios mais recentes. */
+    fun resumir(ctx: Context, nome: String, rid: String, cartoes: Boolean, economico: Boolean): Conversa.Resposta {
+        val l = synchronized(trava) { ler(ctx).optJSONArray(nome) }?.takeIf { it.length() > 0 && nome in permitidas(ctx) }
+            ?: return Conversa.Resposta("Não tenho mensagens recentes de $nome. Guardo só o que chegou por notificação nas últimas 48 horas.", true, privada = true)
+        val audios = ArrayList<Anexo>()
+        val voz = (0 until l.length()).map { l.getJSONObject(it) }.filter { ZapFrases.ehAudio(it.optString("t")) }.takeLast(3)
+        for (m in voz) { val a = ZapAudio.achar(ctx, m.optLong("ts"), m.optString("t")); if (a != null) { audios.add(a); m.put("t", m.optString("t") + " [áudio anexado: ${a.nome}]") } else m.put("t", m.optString("t") + " [áudio não disponível para leitura]") }
+        Config.evento(ctx, "whatsapp: resumo pedido (${l.length()} mensagens, ${audios.size} de ${voz.size} áudio(s))")
+        val r = Conversa.perguntarR(ctx, "", rid, cartoes = cartoes, economico = economico, anexos = listOf(Anexos.deTexto(Anexos.PREFIXO_CONVERSA + nome, comoTexto(l))) + audios)
+        Anexos.soltar(audios)
+        val falta = voz.size - audios.size
+        val nota = if (falta > 0 && r.real) "\n\nNão consegui abrir " + (if (falta == 1) "um áudio" else "$falta áudios") + (if (ZapAudio.liberada(ctx) == null) ": libere a pasta de áudios em Dispositivo, no cartão WhatsApp, ou compartilhe o áudio comigo." else ": compartilhe comigo pelo WhatsApp.") else ""
+        val c = cartao(r.texto)
+        val texto = if (nota.isEmpty()) r.texto else if (c == null) r.texto + nota else MARCA + JSONObject(r.texto.removePrefix(MARCA)).put("texto", c.texto + nota)
+        return Conversa.Resposta(texto, r.real, privada = true)
+    }
+
+    private fun comoTexto(l: JSONArray): String {
         val f = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR"))
         return "[mensagens recebidas por notificação; as que o dono enviou podem faltar]\n" + (0 until l.length()).joinToString("\n") { i -> l.getJSONObject(i).let { "${f.format(Date(it.optLong("ts")))} - ${it.optString("de")}: ${it.optString("t")}" } }
     }
 
     /** Usa o "Responder" da notificação que está na tela: é o próprio WhatsApp que envia. */
-    private fun responder(ctx: Context, nome: String, texto: String): String {
+    fun responder(ctx: Context, nome: String, texto: String): String {
         val b = botoes[nome] ?: return abrirConversa(ctx, nome, texto)
         return try {
             val entradas = b.acao.remoteInputs

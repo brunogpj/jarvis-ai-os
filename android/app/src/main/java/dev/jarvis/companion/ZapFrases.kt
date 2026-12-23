@@ -74,6 +74,10 @@ object ZapFrases {
         return l.filter { palavras(it) == palavras(dito) }.ifEmpty { l }
     }
 
+    /** "🎤 Mensagem de voz (0:05)" é o que a notificação mostra de um áudio. */
+    fun ehAudio(t: String) = t.startsWith("🎤") || plano(t).let { it.startsWith("mensagem de voz") || it.startsWith("voice message") }
+    fun segundos(t: String): Int? = Regex("\\((\\d+):(\\d\\d)\\)").find(t)?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
+
     private val SIM = setOf("sim", "confirmo", "pode enviar", "pode mandar", "pode sim", "envia", "manda", "sim pode", "sim envia", "sim manda", "sim pode enviar", "sim pode mandar", "isso", "ok")
     private val NAO = setOf("nao", "cancela", "nao envia", "nao manda", "deixa", "deixa pra la", "esquece", "nao precisa")
     fun ehSim(s: String) = palavras(s).joinToString(" ") in SIM

@@ -87,17 +87,34 @@ fun CartaoWhatsApp(tick: Int) {
     val ctx = LocalContext.current
     var ligado by remember { mutableStateOf(Zap.ligado(ctx)) }
     var livres by remember { mutableStateOf(Zap.permitidas(ctx)) }
+    var voz by remember { mutableStateOf(dev.jarvis.companion.ZapAviso.emVoz(ctx)) }
+    var pasta by remember { mutableStateOf(dev.jarvis.companion.ZapAudio.liberada(ctx) != null) }
+    val escolher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { u ->
+        if (u != null) { dev.jarvis.companion.ZapAudio.liberar(ctx, u)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show() }; pasta = dev.jarvis.companion.ZapAudio.liberada(ctx) != null }
+    }
     var todas by remember { mutableStateOf(false) }
     val vistas = remember(tick, ligado, livres) { Zap.vistas(ctx).sortedByDescending { it in livres } }
     val cores = SwitchDefaults.colors(checkedTrackColor = Paleta.Destaque, checkedThumbColor = Paleta.Fundo, uncheckedTrackColor = Paleta.CartaoAlto, uncheckedThumbColor = Paleta.Secundario, uncheckedBorderColor = Paleta.Borda)
     Cartao("WhatsApp", selo = if (!ligado) "Desligado" else if (livres.isEmpty()) "Escolha as conversas" else "${livres.size} liberada" + if (livres.size > 1) "s" else "", seloBom = ligado && livres.isNotEmpty()) {
-        Text("Resume mensagens e responde com o seu \"sim\". Só das conversas que você marcar, e o texto fica no celular por 48 horas; vai ao Jarvis quando você pede um resumo.", style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
+        Text("Avisa quando chega mensagem, resume e responde com o seu \"sim\". Só das conversas que você marcar, e o texto fica no celular por 48 horas; vai ao Jarvis quando você pede um resumo.", style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Ler notificações", style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto, modifier = Modifier.weight(1f))
             Switch(checked = ligado, onCheckedChange = { ligado = it; Zap.ligar(ctx, it) }, colors = cores)
         }
         if (ligado) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Avisar em voz alta quem mandou", style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                Switch(checked = voz, onCheckedChange = { voz = it; dev.jarvis.companion.ZapAviso.emVoz(ctx, it) }, colors = cores)
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Ouvir os áudios", style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto)
+                    Text(if (pasta) "Pasta de mensagens de voz liberada." else "O Android abre a pasta de mensagens de voz: toque em \"Usar esta pasta\".", style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
+                }
+                Switch(checked = pasta, onCheckedChange = { if (it) escolher.launch(dev.jarvis.companion.ZapAudio.inicial()) else { dev.jarvis.companion.ZapAudio.retirar(ctx); pasta = false } }, colors = cores)
+            }
             Divisor()
+            Text("Conversas que posso ler", style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario, modifier = Modifier.padding(top = 10.dp))
             if (vistas.isEmpty()) Text("As conversas aparecem aqui quando chegar a próxima mensagem de cada uma.", style = MaterialTheme.typography.bodyMedium, color = Paleta.Secundario, modifier = Modifier.padding(vertical = 10.dp))
             vistas.take(if (todas) 60 else 8).forEach { n ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {

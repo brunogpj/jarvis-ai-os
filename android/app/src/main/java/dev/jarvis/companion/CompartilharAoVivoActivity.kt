@@ -44,10 +44,11 @@ open class CompartilharAoVivoActivity : Activity() {
         }
         if (uris.size > Anexos.MAX) erros += "São até ${Anexos.MAX} anexos por mensagem; peguei os primeiros."
         val out = ArrayList<Anexo>()
-        uris.take(Anexos.MAX).forEach { u -> val r = Anexos.ler(this, u, externo = true); r.anexo?.let { out += it }; r.erro?.let { erros += it } }
+        uris.take(Anexos.MAX).forEach { u -> val r = Anexos.ler(this, u, externo = true); out += r.todos; r.erro?.let { erros += it; Config.evento(this, "compartilhar: recusado (${i.type})") } }
         val assunto = i.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
         val texto = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        if (texto.isNotEmpty() && out.size < Anexos.MAX) out += Anexos.deTexto("Texto compartilhado", if (assunto.isNotEmpty()) "$assunto\n$texto" else texto)
+        // A legenda que acompanha a conversa exportada ("O histórico da conversa foi anexado…") não é conteúdo.
+        if (texto.isNotEmpty() && !Anexos.ehConversa(out) && out.size < Anexos.MAX) out += Anexos.deTexto("Texto compartilhado", if (assunto.isNotEmpty()) "$assunto\n$texto" else texto)
         return out
     }
 }

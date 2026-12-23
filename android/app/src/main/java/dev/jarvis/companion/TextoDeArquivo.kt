@@ -41,6 +41,43 @@ object TextoDeArquivo {
         return texto.trim().take(MAX_TEXTO)
     }
 
+    /** Conversa exportada do WhatsApp: o texto (só o fim, que é o que importa agora) e os áudios mais recentes, do mais antigo ao mais novo. */
+    class ConversaExportada(val nome: String, val texto: String, val audios: List<Pair<String, ByteArray>>)
+
+    /** null quando o zip não é uma conversa exportada (um único .txt com linhas datadas). */
+    fun conversaDoZip(entrada: InputStream): ConversaExportada? {
+        var nome = ""; var texto = ""; var textos = 0
+        val audios = java.util.TreeMap<String, ByteArray>()      // PTT-aaaammdd-WAnnnn.opus: a ordem do nome é a ordem do tempo
+        ZipInputStream(entrada).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                val n = e.name.substringAfterLast('/')
+                val txt = n.endsWith(".txt", true); val audio = n.endsWith(".opus", true) || n.endsWith(".m4a", true)
+                if (e.isDirectory || (!txt && !audio)) continue
+                val limite = if (txt) MAX_ITEM else MAX_AUDIO
+                val saida = ByteArrayOutputStream(); val buf = ByteArray(16384)
+                while (saida.size() <= limite) { val q = z.read(buf); if (q < 0) break; saida.write(buf, 0, q) }
+                if (saida.size() > limite) continue
+                if (txt) { textos++; nome = n; texto = saida.toString("UTF-8") }
+                else { audios[n] = saida.toByteArray(); if (audios.size > MAX_AUDIOS) audios.remove(audios.firstKey()) }
+            }
+        }
+        if (textos != 1 || !pareceConversa(texto)) return null
+        return ConversaExportada(nome, fim(texto), audios.toList())
+    }
+
+    fun pareceConversa(t: String): Boolean = t.lineSequence().take(40).count { Regex("^\\W?\\d{1,2}/\\d{1,2}/\\d{2,4},? \\d{1,2}:\\d{2}.*").matches(it) } >= 1
+
+    /** As últimas mensagens que cabem, começando numa linha inteira. */
+    fun fim(t: String): String {
+        val x = t.trim()
+        return if (x.length <= MAX_CONVERSA) x else "[mensagens mais antigas ficaram de fora]\n" + x.takeLast(MAX_CONVERSA).substringAfter('\n')
+    }
+
+    private const val MAX_AUDIOS = 3
+    private const val MAX_AUDIO = 3 * 1024 * 1024
+    private const val MAX_CONVERSA = 14000      // o servidor embute até 15 mil caracteres por texto
+
     private fun emOrdem(p: Map<String, String>, prefixo: String) = p.keys.filter { it.startsWith(prefixo) }
         .sortedBy { it.removePrefix(prefixo).removeSuffix(".xml").toIntOrNull() ?: 999 }.map { p.getValue(it) }
 

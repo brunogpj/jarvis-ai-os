@@ -34,6 +34,19 @@ class AnexosTest {
         assertEquals(null, Anexos.respostaSugerida("Resposta sugerida:  "))
     }
 
+    @Test fun conversaExportadaDoWhatsApp() {
+        val c = TextoDeArquivo.conversaDoZip(zip("Conversa do WhatsApp com Fulana.txt" to "22/12/2026 21:30 - Fulana: Oi\n22/12/2026 21:31 - Eu: Olá", "IMG-20261222-WA0009.jpg" to "x",
+            "PTT-20261222-WA0004.opus" to "d", "PTT-20261220-WA0001.opus" to "a", "PTT-20261221-WA0002.opus" to "b", "PTT-20261222-WA0003.opus" to "c"))!!
+        assertTrue(c.texto.contains("Eu: Olá"))
+        assertEquals(listOf("PTT-20261221-WA0002.opus", "PTT-20261222-WA0003.opus", "PTT-20261222-WA0004.opus"), c.audios.map { it.first })
+        assertEquals(null, TextoDeArquivo.conversaDoZip(zip("leia.txt" to "um texto qualquer")))
+    }
+
+    @Test fun conversaLongaFicaComOFim() {
+        val t = TextoDeArquivo.fim((1..2000).joinToString("\n") { "22/12/2026 10:00 - A: mensagem $it" })
+        assertTrue(t.length <= 14100 && t.endsWith("mensagem 2000") && t.lines()[1].startsWith("22/12/2026"))
+    }
+
     @Test fun printInteiroNaoReduzEFotoGrandeReduz() {
         assertEquals(1f, Anexos.escala(1080, 2400), 0.001f)
         assertEquals(1280f / 3000f, Anexos.escala(4000, 3000), 0.001f)

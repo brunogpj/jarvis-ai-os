@@ -144,7 +144,7 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
         Config.evento(ctx, "chat: pedido de ${frase.length} caracteres" + if (junto.isEmpty()) "" else " com ${junto.size} anexo(s): ${junto.joinToString { it.mime }}")
         val app = ctx.applicationContext
         escopo.launch(Dispatchers.IO) {
-            val r = Conversa.perguntarR(app, frase, System.currentTimeMillis().toString(), cartoes = junto.isEmpty(), anexos = junto)
+            val r = Conversa.perguntarR(app, Anexos.pedido(frase, junto), System.currentTimeMillis().toString(), cartoes = junto.isEmpty(), anexos = junto)
             Historico.add(app, false, r.texto)
             if (junto.isNotEmpty()) Config.evento(app, if (r.real) "chat: anexo respondido (${r.texto.length} caracteres)" else "chat: anexo falhou")
             withContext(Dispatchers.Main) {

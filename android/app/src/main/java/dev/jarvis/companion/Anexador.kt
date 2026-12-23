@@ -37,7 +37,7 @@ class Anexador(private val act: ComponentActivity) {
         if (uris.isEmpty()) { fim(emptyList(), emptyList()); return }
         Thread {
             val r = uris.take(Anexos.MAX).map { Anexos.ler(act.applicationContext, it) }
-            act.runOnUiThread { fim(r.mapNotNull { it.anexo }, r.mapNotNull { it.erro } + if (uris.size > Anexos.MAX) listOf("São até ${Anexos.MAX} anexos por mensagem; peguei os primeiros.") else emptyList()) }
+            act.runOnUiThread { fim(r.flatMap { it.todos }, r.mapNotNull { it.erro } + if (uris.size > Anexos.MAX) listOf("São até ${Anexos.MAX} anexos por mensagem; peguei os primeiros.") else emptyList()) }
         }.start()
     }
 

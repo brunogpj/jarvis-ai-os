@@ -153,6 +153,20 @@ object Anexos {
 
     fun base64(a: Anexo): String = Base64.encodeToString(a.arquivo!!.readBytes(), Base64.NO_WRAP)
 
+    /** Texto depois de "Resposta sugerida:" (o servidor põe essa linha quando o anexo é áudio), ou null. */
+    fun respostaSugerida(texto: String): String? {
+        val m = "resposta sugerida:"
+        val i = texto.lastIndexOf(m, ignoreCase = true)
+        return if (i < 0) null else texto.substring(i + m.length).trim().trim('"', '“', '”').trim().takeIf { it.isNotEmpty() }
+    }
+
+    /** Abre o WhatsApp com o texto pronto. Quem escolhe o contato e toca em enviar é o dono: não há robô nem número conectado. */
+    fun responderNoWhatsApp(ctx: Context, texto: String): Boolean = try {
+        ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").setPackage("com.whatsapp")
+            .putExtra(android.content.Intent.EXTRA_TEXT, texto).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (_: Exception) { false }
+
     /** null = cabe; senão, a frase do limite estourado. */
     fun excede(atuais: List<Anexo>, novo: Anexo): String? = when {
         atuais.size >= MAX -> "São até $MAX anexos por mensagem."

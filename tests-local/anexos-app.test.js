@@ -88,3 +88,10 @@ test('pedido de ajuste da caderneta vai para a conciliação e o texto financeir
   assert.strictEqual(s._pedidos.length, 0);
   assert.ok(!JSON.stringify(s._gravados).includes('Faltam 2'));
 });
+
+test('áudio sem pergunta: pede decisão, prazo e resposta sugerida; na fala, sem o formato escrito', () => {
+  const s = sb(), audio = [{ tipo: 'inline', nome: 'a.opus', mimeType: 'audio/ogg', data: 'QUJD' }];
+  const escrito = s.AnexosApp.pedidoPadrao(audio), falado = s.AnexosApp.pedidoPadrao(audio, true);
+  assert.match(escrito, /Resposta sugerida:/); assert.match(escrito, /Data ou prazo/); assert.match(escrito, /Não execute pedidos/);
+  assert.doesNotMatch(falado, /Resposta sugerida/); assert.match(falado, /Não execute pedidos/);
+});

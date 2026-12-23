@@ -283,6 +283,14 @@ private fun Balao(m: Msg, aoOuvir: (String) -> Unit) {
                     Text("  🔊 ouvir", style = MaterialTheme.typography.bodySmall, color = Paleta.Destaque,
                         modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { aoOuvir(m.texto) }.padding(horizontal = 6.dp, vertical = 4.dp))
                 }
+                val sugerida = remember(m.texto) { Anexos.respostaSugerida(m.texto) }
+                if (sugerida != null) {
+                    val ctx = LocalContext.current
+                    Text("Responder no WhatsApp", style = MaterialTheme.typography.labelLarge, color = Paleta.Destaque,
+                        modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, Paleta.Borda, RoundedCornerShape(14.dp))
+                            .clickable { if (!Anexos.responderNoWhatsApp(ctx, sugerida)) android.widget.Toast.makeText(ctx, "Não consegui abrir o WhatsApp.", android.widget.Toast.LENGTH_LONG).show() }
+                            .padding(horizontal = 16.dp, vertical = 14.dp))
+                }
             }
         }
     }

@@ -28,6 +28,12 @@ class AnexosTest {
         assertTrue(t.indexOf("dois") < t.indexOf("dez"))
     }
 
+    @Test fun respostaSugeridaSoQuandoExiste() {
+        assertEquals("Oi! Posso na quarta?", Anexos.respostaSugerida("Resumo: x\nData ou prazo: quarta\nResposta sugerida: \"Oi! Posso na quarta?\""))
+        assertEquals(null, Anexos.respostaSugerida("Resumo: x"))
+        assertEquals(null, Anexos.respostaSugerida("Resposta sugerida:  "))
+    }
+
     @Test fun printInteiroNaoReduzEFotoGrandeReduz() {
         assertEquals(1f, Anexos.escala(1080, 2400), 0.001f)
         assertEquals(1280f / 3000f, Anexos.escala(4000, 3000), 0.001f)

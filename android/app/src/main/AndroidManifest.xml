@@ -79,15 +79,29 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- Compartilhar → "Jarvis" (0.20): o mesmo conteúdo vai para a caixa de mensagem do Chat, sem enviar nada sozinho. -->
+        <activity android:name=".CompartilharChatActivity" android:exported="true" android:label="Jarvis"
+            android:excludeFromRecents="true" android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- Foto tirada pelo "+": a câmera grava num arquivo do cache do app, liberado só para ela. -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="dev.jarvis.companion.arquivos"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/arquivos" />
+        </provider>
 
         <!-- Conversa por toque: janela transparente que chama o reconhecimento de fala do sistema. -->
         <activity

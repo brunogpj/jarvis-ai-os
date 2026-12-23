@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import dev.jarvis.companion.Anexos
 import dev.jarvis.companion.Config
 import dev.jarvis.companion.ConversaActivity
 import dev.jarvis.companion.Conversa
@@ -64,11 +65,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class Msg(val voce: Boolean, val texto: String, val em: Long) { val chave: String get() = "$em|$voce" }
+class Msg(val voce: Boolean, val texto: String, val em: Long, val anexos: List<AnexoMsg> = emptyList()) { val chave: String get() = "$em|$voce" }
 
 private fun lerMsgs(ctx: Context): List<Msg> {
     val h = Historico.ler(ctx)
-    return (0 until h.length()).map { val o = h.getJSONObject(it); Msg(o.optBoolean("v"), o.optString("t"), o.optLong("em")) }
+    return (0 until h.length()).map { val o = h.getJSONObject(it); val a = o.optJSONArray("a")
+        Msg(o.optBoolean("v"), o.optString("t"), o.optLong("em"), if (a == null) emptyList() else (0 until a.length()).map { i -> a.getJSONObject(i).let { x -> AnexoMsg(x.optString("n"), x.optString("m"), x.optString("f")) } }) }
 }
 
 /** As três frases das pílulas (segurar para trocar). */
@@ -94,7 +96,7 @@ private fun perguntarFalando(ctx: Context, frase: String) {
 }
 
 @Composable
-fun ChatTela(modifier: Modifier = Modifier) {
+fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val escopo = rememberCoroutineScope()
     var msgs by remember { mutableStateOf(lerMsgs(ctx)) }
@@ -107,6 +109,14 @@ fun ChatTela(modifier: Modifier = Modifier) {
     var marcadas by remember { mutableStateOf(setOf<String>()) }
     var confirmaTudo by remember { mutableStateOf(false) }
     val lista = rememberLazyListState()
+    val anexos = Anexos.doChat
+    fun avisar(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_LONG).show()
+    fun anexar(tipo: String) {
+        estado.anexador?.escolher(tipo) { novos, erros ->
+            erros.firstOrNull()?.let { avisar(it) }
+            novos.forEach { a -> val x = Anexos.excede(anexos, a); if (x == null) anexos.add(a) else { Anexos.descartar(a); avisar(x) } }
+        }
+    }
 
     fun alternar(chave: String) { marcadas = if (chave in marcadas) marcadas - chave else marcadas + chave }
     fun sairDaSelecao() { selecionando = false; marcadas = emptySet() }
@@ -127,15 +137,20 @@ fun ChatTela(modifier: Modifier = Modifier) {
 
     fun enviar() {
         val frase = texto.trim()
-        if (frase.isEmpty() || aguardando) return
-        texto = ""
-        Historico.add(ctx, true, frase); msgs = lerMsgs(ctx); aguardando = true
-        Config.evento(ctx, "chat: pedido de ${frase.length} caracteres")
+        val junto = anexos.toList()
+        if ((frase.isEmpty() && junto.isEmpty()) || aguardando) return
+        texto = ""; anexos.clear()
+        Historico.add(ctx, true, frase, junto); msgs = lerMsgs(ctx); aguardando = true
+        Config.evento(ctx, "chat: pedido de ${frase.length} caracteres" + if (junto.isEmpty()) "" else " com ${junto.size} anexo(s): ${junto.joinToString { it.mime }}")
         val app = ctx.applicationContext
         escopo.launch(Dispatchers.IO) {
-            val r = Conversa.perguntarR(app, frase, System.currentTimeMillis().toString(), cartoes = true)
+            val r = Conversa.perguntarR(app, frase, System.currentTimeMillis().toString(), cartoes = junto.isEmpty(), anexos = junto)
             Historico.add(app, false, r.texto)
-            withContext(Dispatchers.Main) { aguardando = false; msgs = lerMsgs(app) }
+            if (junto.isNotEmpty()) Config.evento(app, if (r.real) "chat: anexo respondido (${r.texto.length} caracteres)" else "chat: anexo falhou")
+            withContext(Dispatchers.Main) {
+                // Falhou: a mensagem e os anexos voltam para a caixa, para tentar de novo sem escolher tudo outra vez.
+                if (junto.isNotEmpty()) { if (r.real) Anexos.soltar(junto) else if (anexos.isEmpty()) { anexos.addAll(junto); if (texto.isBlank()) texto = frase } }
+                aguardando = false; msgs = lerMsgs(app) }
         }
     }
 
@@ -173,10 +188,13 @@ fun ChatTela(modifier: Modifier = Modifier) {
             }
         }
 
+        if (anexos.isNotEmpty()) BandejaAnexos(anexos) { anexos.remove(it); Anexos.descartar(it) }
+
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = texto, onValueChange = { texto = it }, modifier = Modifier.weight(1f),
-                placeholder = { Text("Mensagem", color = Paleta.Secundario) },
+                placeholder = { Text(if (anexos.isEmpty()) "Mensagem" else "Pergunte algo", color = Paleta.Secundario, maxLines = 1) },
+                leadingIcon = { BotaoAnexar { anexar(it) } },
                 shape = RoundedCornerShape(26.dp), maxLines = 4,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -185,13 +203,15 @@ fun ChatTela(modifier: Modifier = Modifier) {
                     focusedTextColor = Paleta.Texto, unfocusedTextColor = Paleta.Texto
                 )
             )
+            // 0.20: com texto ou anexo só aparece Enviar; vazio, voz e Ao vivo. Os três botões juntos espremiam a caixa depois do "+".
+            if (texto.isNotBlank() || anexos.isNotEmpty()) BotaoRedondo("↑", "Enviar", { enviar() }, preenchido = true) else {
             // 18/12/2026 (0.18): o orbe abre o Ao vivo — conversa por voz em tempo real (Gemini Live), com interrupção e câmera.
             Box(Modifier.size(48.dp).clip(CircleShape).background(Paleta.BalaoVoce).border(1.dp, Paleta.Destaque, CircleShape)
                 .clickable { ctx.startActivity(Intent(ctx, dev.jarvis.companion.AoVivoActivity::class.java).putExtra(dev.jarvis.companion.AoVivoActivity.EXTRA_AUTO, true)) }
                 .semantics { contentDescription = "Conversa ao vivo com o Jarvis" },
                 contentAlignment = Alignment.Center) { Orbe(30.dp, pulsando = true) }
             BotaoRedondo("🎙", "Falar com o Jarvis", { ctx.startActivity(Intent(ctx, ConversaActivity::class.java)) })
-            BotaoRedondo("↑", "Enviar", { enviar() }, preenchido = true)
+            }
         }
     }
 
@@ -240,7 +260,8 @@ private fun ItemMsg(m: Msg, selecionando: Boolean, marcada: Boolean, aoAlternar:
 private fun Balao(m: Msg, aoOuvir: (String) -> Unit) {
     if (m.voce) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            Box(
+            if (m.anexos.isNotEmpty()) AnexosDoBalao(m.anexos)
+            if (m.texto.isNotBlank()) Box(
                 Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp)).background(Paleta.BalaoVoce)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) { Text(m.texto, style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto) }

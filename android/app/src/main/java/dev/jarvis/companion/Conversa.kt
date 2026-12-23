@@ -72,16 +72,16 @@ object Conversa {
         return r.texto
     }
 
-    fun perguntarR(ctx: Context, pergunta: String, rid: String, botao: Boolean = false, cartoes: Boolean = false, economico: Boolean = false): Resposta {
+    fun perguntarR(ctx: Context, pergunta: String, rid: String, botao: Boolean = false, cartoes: Boolean = false, economico: Boolean = false, anexos: List<Anexo> = emptyList(), soLer: Boolean = false): Resposta {
         val url = Config.url(ctx)
         val token = Config.token(ctx)
         if (url == null || token == null) return Resposta("O aplicativo ainda não está pareado com o Jarvis.", false)
         // "Onde eu estou", "daqui", "perto de mim": leva a posição do GPS (só nessas frases). O servidor transforma em endereço para o modelo.
-        val local = if (!botao && Localizacao.precisa(pergunta)) Localizacao.atual(ctx) else null
-        if (!botao && Localizacao.precisa(pergunta)) Config.evento(ctx, if (local != null) "conversa: posição enviada (±${local.accuracy.toInt()} m)" else "conversa: frase pede posição, mas o GPS não respondeu")
+        val local = if (!botao && anexos.isEmpty() && Localizacao.precisa(pergunta)) Localizacao.atual(ctx) else null
+        if (!botao && anexos.isEmpty() && Localizacao.precisa(pergunta)) Config.evento(ctx, if (local != null) "conversa: posição enviada (±${local.accuracy.toInt()} m)" else "conversa: frase pede posição, mas o GPS não respondeu")
         var motivo = "sem resposta do servidor"
         for (t in 1..TENTATIVAS) {
-            val r = tentar(url, token, pergunta, rid, botao, cartoes, economico, local)
+            val r = tentar(url, token, pergunta, rid, botao, cartoes, economico, local, anexos, soLer)
             when {
                 r.startsWith(FALHA) -> motivo = r.substring(1)
                 r.isBlank() -> motivo = "resposta vazia"
@@ -120,7 +120,7 @@ object Conversa {
     }
 
     /** Uma tentativa. Falha de rede ou página HTML (o 404 do segundo salto) volta com o prefixo de falha. */
-    private fun tentar(url: String, token: String, pergunta: String, rid: String, botao: Boolean = false, cartoes: Boolean = false, economico: Boolean = false, local: android.location.Location? = null): String {
+    private fun tentar(url: String, token: String, pergunta: String, rid: String, botao: Boolean = false, cartoes: Boolean = false, economico: Boolean = false, local: android.location.Location? = null, anexos: List<Anexo> = emptyList(), soLer: Boolean = false): String {
         return try {
             val c = URL(url).openConnection() as HttpURLConnection
             c.requestMethod = "POST"
@@ -135,7 +135,9 @@ object Conversa {
             if (cartoes) corpo.put("cartoes", true)   // chat escrito: fotos/vídeos voltam como cartões (Midia.kt)
             if (botao) corpo.put("botao", true)   // toque num botão Sim/Não/Desfaz: o servidor só consulta a confirmação pendente, nunca cai no modelo
             if (local != null) corpo.put("lat", local.latitude).put("lon", local.longitude).put("precisao_m", local.accuracy.toInt())
-            c.outputStream.use { it.write(corpo.toString().toByteArray(Charsets.UTF_8)) }
+            if (soLer) corpo.put("soLer", true)
+            val bytes = if (anexos.isEmpty()) corpo.toString().toByteArray(Charsets.UTF_8) else Anexos.corpo(corpo, anexos)
+            c.outputStream.use { it.write(bytes) }
             val codigo = c.responseCode
             val ok = codigo in 200..299
             val texto = (if (ok) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
@@ -145,6 +147,8 @@ object Conversa {
                 texto.trimStart().startsWith("<") -> FALHA + "o servidor devolveu uma página em vez da resposta"
                 else -> texto
             }
+        } catch (e: OutOfMemoryError) {
+            "Erro: o anexo é grande demais para este celular. Mande um arquivo menor."
         } catch (e: Exception) {
             FALHA + e.javaClass.simpleName
         }

@@ -3562,6 +3562,10 @@ function doPost(e) {
         var _txB = (_fcB && _fcB.resp) ? _fcB.resp : 'Não há nada aguardando a sua confirmação. A proposta vale poucos minutos.';
         return ContentService.createTextOutput(_txB).setMimeType(ContentService.MimeType.TEXT);
       }
+      // ANEXOS DO APP (22/12): imagem, print, PDF, áudio, vídeo e texto vão ao agente como DADO, sem passar pela cadeia de comandos da voz.
+      if (body.anexos !== undefined) {
+        return ContentService.createTextOutput(AnexosApp.responder(body, _spCv.getProperty('OWNER_EMAIL') || '')).setMimeType(ContentService.MimeType.TEXT);
+      }
       // CHAT ESCRITO DO APP (0.16.1): "me mostra fotos/vídeos de X" volta como cartões nativos (§MIDIA§ + JSON), sem o Gemini. Pela VOZ do app
       // (sem `cartoes`) segue a cadeia de sempre, que abre a busca do Google no celular.
       if (body.cartoes === true && typeof Midia !== 'undefined') {

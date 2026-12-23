@@ -39,6 +39,8 @@ import kotlinx.coroutines.delay
 class EstadoApp {
     var aba by mutableIntStateOf(0)
     var rolar by mutableIntStateOf(-1)
+    /** Seletores do "+" do Chat; a Activity cria, porque o Android só deixa registrá-los no onCreate. */
+    var anexador: dev.jarvis.companion.Anexador? = null
 }
 
 @Composable
@@ -86,7 +88,7 @@ fun JarvisApp(estado: EstadoApp) {
         Box(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().background(Paleta.Fundo)) {
             Crossfade(targetState = estado.aba, animationSpec = tween(160), label = "aba") { aba ->
                 when (aba) {
-                    0 -> ChatTela()
+                    0 -> ChatTela(estado)
                     1 -> DashboardTela(estado)
                     else -> DispositivoTela(estado)
                 }

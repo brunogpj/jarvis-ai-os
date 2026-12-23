@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.webkit.ValueCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
@@ -45,7 +44,9 @@ class AoVivoActivity : ComponentActivity() {
     private var pedidoPendente: PermissionRequest? = null
     private var alto: Boolean = false
     private var paginaPronta = false
-    private var escolhaArquivo: ValueCallback<Array<Uri>>? = null
+    private lateinit var anexador: Anexador
+    /** Anexos que a página conhece pelo id: o arquivo fica no Kotlin, a página só recebe nome, tipo e prévia. */
+    private val anexos = java.util.concurrent.ConcurrentHashMap<String, Anexo>()
 
     // MODO ECONÔMICO (19/12): ouvir e falar com o próprio celular (grátis); cada frase vai ao Jarvis por android_conversa.
     private var reconhecedor: SpeechRecognizer? = null
@@ -56,13 +57,8 @@ class AoVivoActivity : ComponentActivity() {
 
     companion object {
         /** O que chegou pelo Compartilhar (CompartilharAoVivoActivity) e ainda não foi entregue à página. Só o próprio app escreve aqui. */
-        val pendentes: MutableList<JSONObject> = java.util.Collections.synchronizedList(mutableListOf())
+        val pendentes: MutableList<Anexo> = java.util.Collections.synchronizedList(mutableListOf())
         const val EXTRA_AUTO = "auto"
-    }
-
-    private val escolher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        escolhaArquivo?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
-        escolhaArquivo = null
     }
 
     private val pedirPermissoes = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
@@ -73,6 +69,7 @@ class AoVivoActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        anexador = Anexador(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = 0xFF0B0D1A.toInt(); window.navigationBarColor = 0xFF0B0D1A.toInt()
         val loader = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
@@ -89,12 +86,6 @@ class AoVivoActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView, url: String) { paginaPronta = true; entregarPendentes() }
         }
         web.webChromeClient = object : WebChromeClient() {
-            // 📎 da página: o seletor de documentos do sistema (imagem ou texto). O arquivo é lido pela página, no aparelho.
-            override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
-                escolhaArquivo?.onReceiveValue(null)
-                escolhaArquivo = cb
-                return try { escolher.launch(arrayOf("image/*", "text/*")); true } catch (_: Exception) { escolhaArquivo = null; false }
-            }
             override fun onPermissionRequest(request: PermissionRequest) {
                 runOnUiThread {
                     val faltam = mutableListOf<String>()
@@ -123,11 +114,23 @@ class AoVivoActivity : ComponentActivity() {
     /** Entrega à página o que veio pelo Compartilhar (ela manda na hora se a conversa estiver aberta, senão guarda até o Começar). */
     private fun entregarPendentes() {
         if (!paginaPronta) return
-        while (true) {
-            val item = synchronized(pendentes) { if (pendentes.isEmpty()) null else pendentes.removeAt(0) } ?: break
-            web.evaluateJavascript("window.lvCompartilhado && window.lvCompartilhado(${item})", null)
-        }
+        val novos = synchronized(pendentes) { pendentes.toList().also { pendentes.clear() } }
+        if (novos.isEmpty()) return
+        Thread { val r = paraPagina(novos, emptyList()); js("window.lvAnexos && window.lvAnexos($r)") }.start()
     }
+
+    /** {itens:[{id,nome,mime,tipo,previa}], erros:[…]}: o que a página precisa para mostrar; o arquivo fica aqui. */
+    private fun paraPagina(novos: List<Anexo>, erros: List<String>): JSONObject {
+        val itens = org.json.JSONArray()
+        novos.forEach { a ->
+            anexos[a.id] = a
+            itens.put(JSONObject().put("id", a.id).put("nome", a.nome).put("mime", a.mime).put("icone", a.icone)
+                .put("tipo", if (a.texto != null) "texto" else if (a.imagem) "imagem" else "arquivo").put("previa", Anexos.dataUrlPequena(a) ?: ""))
+        }
+        return JSONObject().put("itens", itens).put("erros", org.json.JSONArray(erros))
+    }
+
+    private fun doJson(d: JSONObject): List<Anexo> { val l = d.optJSONArray("anexos") ?: return emptyList(); return (0 until l.length()).mapNotNull { anexos[l.optString(it)] } }
 
     /** navegarPara: abre o Google Maps em navegação (senão, a busca do lugar em qualquer app de mapa). */
     private fun abrirRota(destino: String): Boolean = try {
@@ -348,14 +351,38 @@ class AoVivoActivity : ComponentActivity() {
                     }.start()
                     return
                 }
+                "anexar" -> {
+                    val tipo = dados.optString("tipo")
+                    runOnUiThread { anexador.escolher(tipo) { novos, erros -> Thread { responderJs(id, paraPagina(novos, erros)) }.start() } }
+                    return
+                }
+                "anexo_tirar" -> { doJson(dados).forEach { anexos.remove(it.id); Anexos.descartar(it) }; responderJs(id, JSONObject().put("ok", true)); return }
+                "anexo_conteudo" -> {
+                    // Live premium: a imagem vai como quadro de vídeo; texto vai direto; PDF, áudio e vídeo o Jarvis lê antes (só leitura) e viram texto.
+                    Thread {
+                        val a = doJson(dados).firstOrNull()
+                        val resp = JSONObject()
+                        when {
+                            a == null -> resp.put("erro", "o anexo não está mais disponível")
+                            a.texto != null -> resp.put("texto", a.texto.take(12000))
+                            a.imagem -> resp.put("dataUrl", "data:image/jpeg;base64," + Anexos.base64(a))
+                            else -> { val r = Conversa.perguntarR(applicationContext, "", System.currentTimeMillis().toString(), economico = true, anexos = listOf(a), soLer = true); if (r.real) resp.put("texto", r.texto) else resp.put("erro", r.texto) }
+                        }
+                        Config.evento(applicationContext, "ao vivo: anexo ${a?.mime ?: "?"} " + if (resp.has("erro")) "falhou" else "entregue")
+                        responderJs(id, resp)
+                    }.start()
+                    return
+                }
                 "eco_perguntar" -> {
                     val frase = dados.optString("texto").trim().take(4000)
+                    val junto = doJson(dados)
                     Thread {
                         val rid = System.currentTimeMillis().toString()
-                        val r = Conversa.perguntarR(applicationContext, frase, rid, economico = true)
-                        if (dados.optBoolean("historico", true)) { Historico.add(applicationContext, true, frase); Historico.add(applicationContext, false, r.texto) }
+                        val r = Conversa.perguntarR(applicationContext, frase, rid, economico = true, anexos = junto)
+                        if (dados.optBoolean("historico", true)) { Historico.add(applicationContext, true, frase, junto); Historico.add(applicationContext, false, r.texto) }
+                        if (r.real) junto.forEach { anexos.remove(it.id) }.also { Anexos.soltar(junto) }
                         if (r.real) UltimaFala.registrar(applicationContext, r.texto, null)
-                        Config.evento(applicationContext, "ao vivo (econômico): " + if (r.real) "resposta de ${r.texto.length} caracteres" else "falhou")
+                        Config.evento(applicationContext, "ao vivo (econômico): " + (if (junto.isEmpty()) "" else "${junto.size} anexo(s) · ") + if (r.real) "resposta de ${r.texto.length} caracteres" else "falhou")
                         responderJs(id, JSONObject().put("texto", r.texto).put("real", r.real))
                     }.start()
                     return

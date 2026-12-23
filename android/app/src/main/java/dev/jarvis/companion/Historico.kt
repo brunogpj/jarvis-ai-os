@@ -13,27 +13,34 @@ object Historico {
     private const val MAX = 40
     private val trava = Any()
 
-    fun add(ctx: Context, voce: Boolean, texto: String) {
+    /** `anexos` (0.20): nome, tipo e miniatura do que foi mandado junto; a imagem reabre pelo balão. O arquivo original não é guardado. */
+    fun add(ctx: Context, voce: Boolean, texto: String, anexos: List<Anexo> = emptyList()) {
         val t = texto.trim()
-        if (t.isEmpty()) return
+        if (t.isEmpty() && anexos.isEmpty()) return
         synchronized(trava) {
             val l = ler(ctx)
-            l.put(JSONObject().put("v", voce).put("t", t.take(if (t.startsWith(Midia.PREFIXO)) 8000 else 1500)).put("em", System.currentTimeMillis()))
+            l.put(JSONObject().put("v", voce).put("t", t.take(if (t.startsWith(Midia.PREFIXO)) 8000 else 1500)).put("em", System.currentTimeMillis())
+                .apply { if (anexos.isNotEmpty()) put("a", JSONArray().also { j -> anexos.forEach { a -> j.put(JSONObject().put("n", a.nome).put("m", a.mime).put("f", a.miniatura?.name ?: "")) } }) })
             val corte = JSONArray()
-            for (i in maxOf(0, l.length() - MAX) until l.length()) corte.put(l.get(i))
+            for (i in 0 until l.length()) if (i >= l.length() - MAX) corte.put(l.get(i)) else apagarMiniaturas(ctx, l.getJSONObject(i))
             Config.estado(ctx).edit().putString(CHAVE, corte.toString()).apply()
         }
     }
 
     fun ler(ctx: Context): JSONArray = try { JSONArray(Config.estado(ctx).getString(CHAVE, "[]")) } catch (e: Exception) { JSONArray() }
 
-    fun limpar(ctx: Context) { Config.estado(ctx).edit().remove(CHAVE).apply() }
+    private fun apagarMiniaturas(ctx: Context, m: JSONObject) {
+        val a = m.optJSONArray("a") ?: return
+        for (i in 0 until a.length()) Anexos.miniatura(ctx, a.getJSONObject(i).optString("f"))?.delete()
+    }
+
+    fun limpar(ctx: Context) { val l = ler(ctx); for (i in 0 until l.length()) apagarMiniaturas(ctx, l.getJSONObject(i)); Config.estado(ctx).edit().remove(CHAVE).apply() }
 
     /** Apaga só as mensagens marcadas; a chave de cada uma é `em|v` (hora em ms + quem falou). */
     fun remover(ctx: Context, chaves: Set<String>) {
         synchronized(trava) {
             val l = ler(ctx); val resto = JSONArray()
-            for (i in 0 until l.length()) { val o = l.getJSONObject(i); if ("${o.optLong("em")}|${o.optBoolean("v")}" !in chaves) resto.put(o) }
+            for (i in 0 until l.length()) { val o = l.getJSONObject(i); if ("${o.optLong("em")}|${o.optBoolean("v")}" !in chaves) resto.put(o) else apagarMiniaturas(ctx, o) }
             Config.estado(ctx).edit().putString(CHAVE, resto.toString()).apply()
         }
     }

@@ -1,0 +1,36 @@
+package dev.jarvis.companion
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class AnexosTest {
+    private fun zip(vararg itens: Pair<String, String>) = ByteArrayOutputStream().also { s ->
+        ZipOutputStream(s).use { z -> itens.forEach { (n, t) -> z.putNextEntry(ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } }
+    }.toByteArray().let { ByteArrayInputStream(it) }
+
+    @Test fun word() = assertEquals("Olá & bem-vindo\nSegunda linha", TextoDeArquivo.ler("a.docx", zip("word/document.xml" to
+        "<w:body><w:p><w:r><w:t>Olá &amp; </w:t></w:r><w:r><w:t>bem-vindo</w:t></w:r></w:p><w:p/><w:p><w:t>Segunda linha</w:t></w:p></w:body>")))
+
+    @Test fun excel() {
+        val t = TextoDeArquivo.ler("b.xlsx", zip(
+            "xl/worksheets/sheet1.xml" to "<sheetData><row r=\"1\"><c r=\"A1\" s=\"2\" t=\"s\"><v>1</v></c><c r=\"C1\"><v>42.5</v></c><c r=\"D1\" s=\"1\"/></row><row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>x</t></is></c></row></sheetData>",
+            "xl/sharedStrings.xml" to "<sst><si><t>zero</t></si><si><r><t>Fre</t></r><r><t>te</t></r></si></sst>"))
+        assertEquals("[Aba 1]\nA1: Frete | C1: 42.5\nA2: x", t)
+    }
+
+    @Test fun slidesEmOrdemNumerica() {
+        val t = TextoDeArquivo.ler("c.pptx", zip("ppt/slides/slide10.xml" to "<a:p><a:t>dez</a:t></a:p>", "ppt/slides/slide2.xml" to "<a:p><a:t>dois</a:t></a:p>"))
+        assertTrue(t.indexOf("dois") < t.indexOf("dez"))
+    }
+
+    @Test fun printInteiroNaoReduzEFotoGrandeReduz() {
+        assertEquals(1f, Anexos.escala(1080, 2400), 0.001f)
+        assertEquals(1280f / 3000f, Anexos.escala(4000, 3000), 0.001f)
+        assertEquals(4096f / 9000f, Anexos.escala(1080, 9000), 0.001f)
+    }
+}

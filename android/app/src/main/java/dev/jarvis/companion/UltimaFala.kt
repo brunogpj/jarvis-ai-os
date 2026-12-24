@@ -29,10 +29,10 @@ object UltimaFala {
     /** O áudio guardado, se a última fala veio como áudio. */
     fun arquivo(ctx: Context): File? = arquivoAudio(ctx).takeIf { it.exists() && it.length() > 200 }
 
-    /** Fala de novo. Sem `texto`: a última fala (com o áudio original, se houver). Com `texto`: aquele texto, pela voz do celular. */
-    fun repetir(ctx: Context, texto: String? = null) {
+    /** Fala de novo. Sem `texto`: a última fala (com o áudio original, se houver). Com `texto`: aquele texto, pela voz do celular (ou do Jarvis, se `vozDoJarvis`). */
+    fun repetir(ctx: Context, texto: String? = null, vozDoJarvis: Boolean = false) {
         val i = Intent(ctx, FalaService::class.java).putExtra("id", "r" + System.currentTimeMillis().toString(36)).putExtra("repetir", true)
-        if (!texto.isNullOrBlank()) i.putExtra("texto", texto)
+        if (!texto.isNullOrBlank()) i.putExtra("texto", texto).putExtra("jarvis", vozDoJarvis)
         ContextCompat.startForegroundService(ctx, i)
     }
 }

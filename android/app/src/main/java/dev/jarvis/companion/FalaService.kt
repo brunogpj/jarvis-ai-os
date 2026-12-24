@@ -49,7 +49,6 @@ object FalaEstado {
 
 class FalaService : Service() {
     companion object {
-        const val LIMITE_CURTA = 160        // até aqui a resposta da conversa sai pela voz do celular
         const val PITCH_JARVIS = 0.88f      // 1.0 é o normal; mais grave que a voz padrão
         const val RITMO_JARVIS = 0.95f
         fun pitchPadrao(genero: String) = if (genero == "f") 0.85f else PITCH_JARVIS      // feminina: 0.85 = 222 Hz, a Zephyr tem 219
@@ -104,7 +103,11 @@ class FalaService : Service() {
             } else {
                 val t = pedido.ifBlank { UltimaFala.texto(this) }
                 if (t.isBlank()) { Config.evento(this, "fala repetida: nada guardado"); falarComTts("Ainda não tenho uma fala para repetir.") }
-                else { Config.evento(this, "fala repetida: texto pela voz do celular"); falarComTts(t) }
+                else {
+                    val voz = if (i.getBooleanExtra("jarvis", false)) Conversa.audioDoJarvis(this, t) else null
+                    Config.evento(this, "fala repetida: texto pela voz do " + if (voz != null) "Jarvis" else "celular")
+                    try { if (voz != null) tocarArquivo(voz) else falarComTts(t) } finally { voz?.delete() }
+                }
             }
         } catch (e: Exception) {
             Config.evento(this, "fala repetida falhou: ${e.message}")
@@ -143,17 +146,8 @@ class FalaService : Service() {
             }
             Config.evento(this, "conversa: resposta de ${texto.length} caracteres em ${(System.currentTimeMillis() - t0) / 1000} s")
             Config.estado(this).edit().putString("ultima_resposta", texto.take(600)).apply()
-            Historico.add(this, false, texto)
+            Historico.add(this, false, texto, vozDoJarvis = Conversa.respostaReal && !Conversa.respostaPrivada)
             FalaEstado.texto = texto
-            // Voz do Jarvis: o servidor sintetiza e manda o áudio por push (toca depois que esta tarefa termina, a fila é de uma thread só).
-            // Resposta curta (hora, saldo) sai na hora pela voz do celular, ajustada para soar como o Jarvis; a premium soma uns 13 s
-            // de síntese e só vale a espera para respostas longas, que o dono para para ouvir (mesma regra do MacroDroid).
-            if (Conversa.respostaReal && !Conversa.respostaPrivada && texto.length > LIMITE_CURTA && Conversa.vozPremium(this, texto)) {
-                Config.evento(this, "conversa: voz do Jarvis pedida ao servidor")
-                FalaEstado.premium = true; FalaEstado.fase = FalaEstado.FALANDO      // a tela mostra a resposta e fecha sozinha
-                return
-            }
-            Config.evento(this, "conversa: falando pela voz do celular")
             FalaEstado.fase = FalaEstado.FALANDO
         }
         val local = i.getBooleanExtra("local", false) || pergunta != null
@@ -169,9 +163,13 @@ class FalaService : Service() {
                     if (!id.startsWith("t")) UltimaFala.registrar(this, texto, arq)        // guarda o áudio para ouvir de novo (amostras "t…" não entram)
                 } finally { arq.delete() }
             } else if (texto.isNotBlank()) {
+                val privada = pergunta != null && (Conversa.respostaPrivada || !Conversa.respostaReal)
+                val voz = if (Conversa.usaVozDoJarvis(id, privada)) Conversa.audioDoJarvis(this, texto) else null
                 if (pergunta == null) AckQueue.enviar(this, id, "tocando")
-                falarComTts(texto)
-                if (!id.startsWith("t")) UltimaFala.registrar(this, texto, null)
+                try {
+                    if (voz != null) tocarArquivo(voz) else falarComTts(texto)
+                    if (!id.startsWith("t")) UltimaFala.registrar(this, texto, voz)
+                } finally { voz?.delete() }
             } else {
                 throw IllegalStateException("ordem sem áudio e sem texto")
             }

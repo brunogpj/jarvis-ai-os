@@ -65,12 +65,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class Msg(val voce: Boolean, val texto: String, val em: Long, val anexos: List<AnexoMsg> = emptyList()) { val chave: String get() = "$em|$voce" }
+class Msg(val voce: Boolean, val texto: String, val em: Long, val anexos: List<AnexoMsg> = emptyList(), val jarvis: Boolean = false) { val chave: String get() = "$em|$voce" }
 
 private fun lerMsgs(ctx: Context): List<Msg> {
     val h = Historico.ler(ctx)
     return (0 until h.length()).map { val o = h.getJSONObject(it); val a = o.optJSONArray("a")
-        Msg(o.optBoolean("v"), o.optString("t"), o.optLong("em"), if (a == null) emptyList() else (0 until a.length()).map { i -> a.getJSONObject(i).let { x -> AnexoMsg(x.optString("n"), x.optString("m"), x.optString("f")) } }) }
+        Msg(o.optBoolean("v"), o.optString("t"), o.optLong("em"), if (a == null) emptyList() else (0 until a.length()).map { i -> a.getJSONObject(i).let { x -> AnexoMsg(x.optString("n"), x.optString("m"), x.optString("f")) } }, o.optBoolean("j")) }
 }
 
 /** As três frases das pílulas (segurar para trocar). */
@@ -145,7 +145,7 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
         val app = ctx.applicationContext
         escopo.launch(Dispatchers.IO) {
             val r = Conversa.perguntarR(app, frase, System.currentTimeMillis().toString(), cartoes = true, anexos = junto)
-            Historico.add(app, false, r.texto)
+            Historico.add(app, false, r.texto, vozDoJarvis = r.real && !r.privada && junto.isEmpty())
             if (junto.isNotEmpty()) Config.evento(app, if (r.real) "chat: anexo respondido (${r.texto.length} caracteres)" else "chat: anexo falhou")
             withContext(Dispatchers.Main) {
                 // Falhou: a mensagem e os anexos voltam para a caixa, para tentar de novo sem escolher tudo outra vez.
@@ -168,7 +168,7 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
             } else {
                 LazyColumn(state = lista, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(msgs) { m ->
-                        ItemMsg(m, selecionando, m.chave in marcadas, { alternar(m.chave) }, { selecionando = true; marcadas = marcadas + m.chave }) { t -> UltimaFala.repetir(ctx, dev.jarvis.companion.Zap.falavel(t)) }
+                        ItemMsg(m, selecionando, m.chave in marcadas, { alternar(m.chave) }, { selecionando = true; marcadas = marcadas + m.chave }) { t -> UltimaFala.repetir(ctx, dev.jarvis.companion.Zap.falavel(t), m.jarvis) }
                     }
                     if (aguardando) item { Digitando() }
                 }

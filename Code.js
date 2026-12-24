@@ -1905,6 +1905,19 @@ function _resolverVozGemini(nome) {
   return null;
 }
 
+/* 23/12: a voz do celular, mesmo com o tom e o ritmo da Zephyr, continuou soando outra pessoa. O áudio agora volta na própria resposta
+ * ao app, sem arquivo no Drive e sem push: serve para as falas curtas e não deixa a fala guardada em lugar nenhum.
+ * ANDROID_VOZ_DIRETA=nao devolve tudo à voz do celular. */
+function _vozDireta(texto) {
+  var p = PropertiesService.getScriptProperties();
+  if (p.getProperty('ANDROID_VOZ_DIRETA') === 'nao') return { ok: false, erro: 'voz direta desligada' };
+  var t = String(texto || '').trim().substring(0, 4500);
+  if (!t) return { ok: false, erro: 'texto vazio' };
+  var g = p.getProperty('FALA_VOLUME_DB'), ganho = (g === null || g === '' || !isFinite(Number(g))) ? 10 : Number(g);
+  var r = Voz.sintetizar(t, { formato: 'ogg', volume: ganho, perfil: p.getProperty('FALA_PERFIL_AUDIO') || 'handset-class-device' });
+  return r.status === 'success' ? { ok: true, audio: r.base64, mime: r.mime } : { ok: false, erro: r.erro };
+}
+
 /** As três properties que definem a voz do Jarvis, para o mesmo nome em todos os lugares; null se o nome não existe. */
 function _propsDaVoz(nome) {
   var v = _resolverVozGemini(nome);
@@ -3381,7 +3394,7 @@ function doPost(e) {
         return json({ ok: false, erro: 'não autorizado' });
       }
       var _PERMITIDAS_CF = {
-        VOZ_JARVIS: /^[a-z]{3,20}$/, FALA_PROATIVA_LOCAL: /^(sim|nao)$/, FALA_RESPOSTAS_LOCAL: /^(sim|nao)$/,
+        VOZ_JARVIS: /^[a-z]{3,20}$/, ANDROID_VOZ_DIRETA: /^(sim|nao)$/, FALA_PROATIVA_LOCAL: /^(sim|nao)$/, FALA_RESPOSTAS_LOCAL: /^(sim|nao)$/,
         MODO_FALA_VOZ: /^(nuvem|auto|local)$/, FALA_VOLUME_DB: /^(1[0-6]|[0-9])$/,
         FALA_FORMATO: /^(ogg|wav)$/, FALA_ARQUIVO_UNICO: /^(sim|nao)$/, ANDROID_FALAR: /^(sim|nao)$/, ANDROID_CONTROLES: /^(sim|nao)$/, ANDROID_CONTROLES_FALLBACK: /^(sim|nao)$/, ANDROID_TELEMETRIA: /^(sim|nao)$/, ANDROID_NOTIFICAR: /^(sim|nao)$/, GEOCERCA_BRIEFING: /^(sim|nao)$/, INSIGHT_OFERTA_VOZ: /^(sim|nao)$/, TTS_PERFIL: /^(sim|nao)$/, PROATIVO_MAX_DIA: /^([1-9]|1[0-9]|20)$/, ANDROID_API_TOKEN: /^[a-f0-9]{48}$/, ANDROID_API_ESTRITO: /^(sim|nao)$/, ANDROID_NOTIF: /^(sim|nao|sombra)$/, NOTIF_APPS: /^[a-z0-9áéíóúâêôãõç.=,_ -]{1,400}$/, ANDROID_NOTIF_APPS: /^[a-z0-9áéíóúâêôãõç.=,_ -]{1,400}$/, ROTA_JEV_NOVAS: /^(sim|nao)$/, FERRAMENTAS_JEV: /^(nao|adiciona|sim)$/, INJECAO_JEV: /^(sim|nao)$/, ACAO_JEV: /^(sim|nao)$/, CATEGORIA_JEV: /^(sim|nao)$/, TTS_STYLE: /^[A-Za-zÀ-ÿ ,.\-]{0,120}$/, FERRAMENTAS_JEV_ADD: /^0?\.\d{1,2}$/, FERRAMENTAS_JEV_REMOVE_CONH: /^0?\.\d{1,2}$/, FERRAMENTAS_JEV_REMOVE: /^0?\.\d{1,2}$/, CONFIRMA_JEV: /^(sim|nao)$/, MONITOR_GMAIL_JEV: /^(sim|nao)$/, BUSCA_DRIVE_ATIVA: /^(sim|nao)$/, FILE_SEARCH_ATIVA: /^(sim|nao)$/, FS_LOTE: /^\d{1,2}$/, FS_MAX_MB: /^\d{1,2}$/, FS_MAX: /^\d{2,4}$/, FS_EXCLUIR: /^[^\r\n]{0,200}$/, BUSCA_DRIVE_MAX: /^\d{2,4}$/, WEB_MONITOR_JEV: /^(sim|nao)$/, WEB_MONITOR_JEV_CORTE: /^0?\.\d{1,2}$/, MONITOR_GMAIL_JEV_CORTE: /^0?\.\d{1,2}$/, FIN_AVISOS_ATIVO: /^(sim|nao)$/, FIN_NOME_DONO: /^[a-zà-ÿ ]{3,80}$/, FIN_CPF_DONO: /^\d{3}\.\d{3}$/, FIN_REMETENTES_AUTO: /^[a-zà-ÿ ;=]{0,300}$/,
         // consultor (fase 4): margem na conta (R$), taxa ao mês (decimal), reserva-alvo (meses) e pausa do rebalanceamento (data)
@@ -3528,6 +3541,7 @@ function doPost(e) {
     if (body && body.action === "android_voz") {
       var _tkVz = PropertiesService.getScriptProperties().getProperty('ANDROID_API_TOKEN');
       if (!body.token || !_tkVz || body.token !== _tkVz) return json({ ok: false, erro: 'não autorizado' });
+      if (body.direto) { try { return json(_vozDireta(body.texto)); } catch (eVd) { return json({ ok: false, erro: eVd.message }); } }
       var _txVz = String(body.texto || '').trim().substring(0, 1500);
       if (!_txVz) return json({ ok: false, erro: 'texto vazio' });
       try {

@@ -214,6 +214,7 @@ class AoVivoActivity : ComponentActivity() {
     override fun onDestroy() {
         alternarAltoFalante(false)
         try { reconhecedor?.destroy() } catch (_: Exception) {}
+        falarId = null; pararEcoAudio()
         try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
         try { web.evaluateJavascript("window.lvSair && window.lvSair()", null) } catch (_: Exception) {}
         web.destroy()
@@ -278,6 +279,34 @@ class AoVivoActivity : ComponentActivity() {
     private fun ecoFalar(id: String, texto: String) {
         calar(null)
         falarId = id
+        if (ecoPrivada) { ecoFalarNoCelular(id, texto); return }
+        Thread {
+            val arq = Conversa.audioDoJarvis(applicationContext, texto)
+            runOnUiThread {
+                if (falarId != id) { arq?.delete(); return@runOnUiThread }      // interrompida enquanto o áudio vinha
+                if (arq == null || !ecoTocar(id, arq)) { arq?.delete(); ecoFalarNoCelular(id, texto) }
+                else if (UltimaFala.texto(this) == texto.take(1500)) UltimaFala.registrar(this, texto, arq)
+            }
+        }.start()
+    }
+
+    private var ecoAudio: android.media.MediaPlayer? = null
+    @Volatile private var ecoPrivada = false      // última resposta com conteúdo do WhatsApp: só a voz do celular
+
+    private fun ecoTocar(id: String, arq: java.io.File): Boolean {
+        val mp = android.media.MediaPlayer()
+        return try {
+            mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            mp.setDataSource(arq.absolutePath)
+            mp.setOnCompletionListener { pararEcoAudio(); arq.delete(); fimFala(id, JSONObject().put("ok", true)) }
+            mp.setOnErrorListener { _, _, _ -> pararEcoAudio(); arq.delete(); fimFala(id, JSONObject().put("erro", "erro ao tocar a voz")); true }
+            mp.prepare(); ecoAudio = mp; mp.start(); true
+        } catch (e: Exception) { ecoAudio = null; try { mp.release() } catch (_: Exception) {}; false }
+    }
+
+    private fun pararEcoAudio() { val m = ecoAudio; ecoAudio = null; try { m?.release() } catch (_: Exception) {} }
+
+    private fun ecoFalarNoCelular(id: String, texto: String) {
         val falar = {
             val t = tts!!
             t.speak(texto.take(3500), TextToSpeech.QUEUE_FLUSH, null, id)
@@ -315,6 +344,7 @@ class AoVivoActivity : ComponentActivity() {
         val f = falarId
         falarId = null
         try { tts?.stop() } catch (_: Exception) {}
+        pararEcoAudio()
         if (f != null) responderJs(f, JSONObject().put("ok", true).put("interrompido", true))
         id?.let { responderJs(it, JSONObject().put("ok", true)) }
     }
@@ -379,7 +409,8 @@ class AoVivoActivity : ComponentActivity() {
                     Thread {
                         val rid = System.currentTimeMillis().toString()
                         val r = Conversa.perguntarR(applicationContext, frase, rid, economico = true, anexos = junto)
-                        if (dados.optBoolean("historico", true)) { Historico.add(applicationContext, true, frase, junto); Historico.add(applicationContext, false, r.texto) }
+                        if (dados.optBoolean("historico", true)) { Historico.add(applicationContext, true, frase, junto); Historico.add(applicationContext, false, r.texto, vozDoJarvis = r.real && !r.privada && junto.isEmpty()) }
+                        ecoPrivada = r.privada || !r.real || junto.any { !it.mime.startsWith("image/") }      // áudio e conversa exportada costumam vir do WhatsApp
                         if (r.real) junto.forEach { anexos.remove(it.id) }.also { Anexos.soltar(junto) }
                         if (r.real) UltimaFala.registrar(applicationContext, r.texto, null)
                         Config.evento(applicationContext, "ao vivo (econômico): " + (if (junto.isEmpty()) "" else "${junto.size} anexo(s) · ") + if (r.real) "resposta de ${r.texto.length} caracteres" else "falhou")

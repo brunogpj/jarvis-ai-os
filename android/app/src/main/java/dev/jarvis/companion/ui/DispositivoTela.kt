@@ -253,7 +253,7 @@ private fun VozDoCelular() {
     }
 
     Cartao("Voz do celular") {
-        Text("Vale para respostas curtas (hora, saldo) e avisos. Respostas longas saem pela voz premium do Jarvis.", style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
+        Text("É a reserva: entra quando a voz do Jarvis não responde a tempo, e em mensagens do WhatsApp e avisos de viagem.", style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("m" to "Masculina", "f" to "Feminina").forEach { (g, nome) ->

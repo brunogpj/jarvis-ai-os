@@ -14,12 +14,13 @@ object Historico {
     private val trava = Any()
 
     /** `anexos` (0.20): nome, tipo e miniatura do que foi mandado junto; a imagem reabre pelo balão. O arquivo original não é guardado. */
-    fun add(ctx: Context, voce: Boolean, texto: String, anexos: List<Anexo> = emptyList()) {
+    fun add(ctx: Context, voce: Boolean, texto: String, anexos: List<Anexo> = emptyList(), vozDoJarvis: Boolean = false) {
         val t = texto.trim()
         if (t.isEmpty() && anexos.isEmpty()) return
         synchronized(trava) {
             val l = ler(ctx)
             l.put(JSONObject().put("v", voce).put("t", t.take(if (t.startsWith(Midia.PREFIXO) || t.startsWith(Zap.MARCA)) 8000 else 1500)).put("em", System.currentTimeMillis())
+                .apply { if (vozDoJarvis && !t.startsWith(Zap.MARCA)) put("j", true) }     // "ouvir" pode usar a voz do Jarvis; sem a marca (WhatsApp, anexos, mensagens antigas) fala o celular
                 .apply { if (anexos.isNotEmpty()) put("a", JSONArray().also { j -> anexos.forEach { a -> j.put(JSONObject().put("n", a.nome).put("m", a.mime).put("f", a.miniatura?.name ?: "")) } }) })
             val corte = JSONArray()
             for (i in 0 until l.length()) if (i >= l.length() - MAX) corte.put(l.get(i)) else apagarMiniaturas(ctx, l.getJSONObject(i))

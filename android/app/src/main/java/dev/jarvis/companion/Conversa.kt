@@ -63,7 +63,7 @@ object Conversa {
 
     /** Verdadeiro quando o último texto devolvido é uma resposta do Jarvis (e não um aviso de falha do próprio app). */
     @Volatile var respostaReal = false
-    /** Conteúdo do WhatsApp: falado só pela voz do celular, para não virar arquivo de áudio no Drive. */
+    /** Conteúdo do WhatsApp: falado só pela voz do celular, para não sair do aparelho. */
     @Volatile var respostaPrivada = false
 
     /** Resposta + se veio de verdade do Jarvis (e não é um aviso de falha do próprio app). Sem estado compartilhado: serve para chamadas em paralelo. */
@@ -100,29 +100,45 @@ object Conversa {
         return Resposta("Não consegui falar com o Jarvis agora: $motivo.", false)
     }
 
-    /**
-     * Pede ao servidor a fala na voz premium do Jarvis. O áudio chega depois como uma ordem comum de fala (push) e toca quando a
-     * fila liberar. Uma tentativa só: repetir falaria duas vezes. true = o servidor aceitou; false = fale pela voz do celular.
-     */
-    fun vozPremium(ctx: Context, texto: String): Boolean {
-        val url = Config.url(ctx) ?: return false
-        val token = Config.token(ctx) ?: return false
-        return try {
-            val c = URL(url).openConnection() as HttpURLConnection
-            c.requestMethod = "POST"
-            c.doOutput = true
-            c.connectTimeout = 15000
-            c.readTimeout = 60000
-            c.instanceFollowRedirects = true
-            c.setRequestProperty("Content-Type", "application/json")
-            c.outputStream.use { it.write(JSONObject().put("action", "android_voz").put("token", token).put("texto", texto).toString().toByteArray(Charsets.UTF_8)) }
-            val ok = c.responseCode in 200..299
-            val r = (if (ok) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-            c.disconnect()
-            ok && JSONObject(r).optBoolean("ok")
-        } catch (e: Exception) {
-            false
+    /** Quem fala com a voz do Jarvis: nunca conteúdo privado (WhatsApp), amostras da voz do celular ("t…") nem avisos de viagem ("v…", que não podem esperar a rede). */
+    fun usaVozDoJarvis(id: String, privada: Boolean): Boolean = !privada && !id.startsWith("t") && !id.startsWith("v")
+
+    /** Quanto esperar pela síntese antes de cair para a voz do celular (texto longo leva mais). */
+    fun esperaDaVoz(caracteres: Int): Long = 12000L + caracteres * 15L
+
+    /** O áudio da fala na voz do Jarvis, direto na resposta (sem Drive e sem push), ou null: aí fala o celular. Sintetizar não executa nada, então pode repetir. */
+    fun audioDoJarvis(ctx: Context, texto: String): java.io.File? {
+        val url = Config.url(ctx) ?: return null
+        val token = Config.token(ctx) ?: return null
+        if (texto.isBlank()) return null
+        val t0 = System.currentTimeMillis()
+        val ate = t0 + esperaDaVoz(texto.length)
+        var motivo = ""
+        for (k in 1..2) {
+            val resta = (ate - System.currentTimeMillis()).toInt()
+            if (resta < 2500) break
+            try {
+                val c = URL(url).openConnection() as HttpURLConnection
+                try {
+                    c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = minOf(resta, 5000); c.readTimeout = resta
+                    c.setRequestProperty("Content-Type", "application/json")
+                    c.outputStream.use { it.write(JSONObject().put("action", "android_voz").put("direto", true).put("token", token).put("texto", texto).toString().toByteArray(Charsets.UTF_8)) }
+                    if (c.responseCode !in 200..299) { motivo = "HTTP ${c.responseCode}"; continue }
+                    val corpo = c.inputStream.bufferedReader().use { it.readText() }
+                    if (corpo.trimStart().startsWith("<")) { motivo = "página no lugar do áudio"; continue }
+                    val r = JSONObject(corpo)
+                    if (!r.optBoolean("ok")) { motivo = r.optString("erro").take(80); break }
+                    val b = android.util.Base64.decode(r.optString("audio"), android.util.Base64.DEFAULT)
+                    if (b.size < 200) { motivo = "áudio vazio"; break }
+                    val arq = java.io.File.createTempFile("voz", ".ogg", ctx.cacheDir)
+                    arq.writeBytes(b)
+                    Config.evento(ctx, "voz do Jarvis: ${texto.length} caracteres em ${System.currentTimeMillis() - t0} ms")
+                    return arq
+                } finally { c.disconnect() }
+            } catch (e: Exception) { motivo = e.javaClass.simpleName }
         }
+        Config.evento(ctx, "voz do Jarvis indisponível ($motivo): falo pela voz do celular")
+        return null
     }
 
     /** Uma tentativa. Falha de rede ou página HTML (o 404 do segundo salto) volta com o prefixo de falha. */

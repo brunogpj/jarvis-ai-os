@@ -53,7 +53,7 @@ class FalaService : Service() {
         const val PITCH_JARVIS = 0.88f      // 1.0 é o normal; mais grave que a voz padrão
         const val RITMO_JARVIS = 0.95f
         fun pitchPadrao(genero: String) = if (genero == "f") 1.0f else PITCH_JARVIS      // a voz feminina não precisa ficar mais grave
-        fun ritmoPadrao(genero: String) = if (genero == "f") 0.97f else RITMO_JARVIS
+        fun ritmoPadrao(genero: String) = if (genero == "f") 1.25f else RITMO_JARVIS
     }
 
     private val fila = Executors.newSingleThreadExecutor()
@@ -239,6 +239,7 @@ class FalaService : Service() {
      * as do Google com sufixo "ptd" e "pte" em pt-BR são as masculinas, então entram primeiro. Grave um pouco (pitch) e fala um
      * pouco mais devagar, como o narrador. A voz escolhida fica registrada para conferir de ouvido e trocar se não agradar.
      */
+    // Feminina (23/12): acompanha a "Zephyr" da nuvem; a mesma frase levou 12,9 s aqui e 10 s lá, daí o ritmo 1.25.
     private fun ajustarVoz(t: TextToSpeech) = ajustarVozCelular(this, t)
 
     private fun falarComTts(texto: String) {
@@ -266,6 +267,23 @@ class FalaService : Service() {
             if (!fim.await(120, TimeUnit.SECONDS)) erro = "tempo esgotado falando"
         } finally { try { tts?.shutdown() } catch (e: Exception) { } }
         erro?.let { throw IllegalStateException(it) }
+    }
+}
+
+/** Grava a voz do celular em files/voz-medida.wav (diagnóstico por ADB, sem tocar nada). */
+fun gravarVozCelular(ctx: Context, texto: String) {
+    var tts: TextToSpeech? = null
+    tts = TextToSpeech(ctx) { status ->
+        val t = tts
+        if (status != TextToSpeech.SUCCESS || t == null) { Config.evento(ctx, "voz medida: o TTS não iniciou"); return@TextToSpeech }
+        t.language = Locale("pt", "BR")
+        ajustarVozCelular(ctx, t)
+        t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(u: String?) {}
+            override fun onDone(u: String?) { Config.evento(ctx, "voz medida: arquivo pronto"); t.shutdown() }
+            @Deprecated("API antiga") override fun onError(u: String?) { Config.evento(ctx, "voz medida: erro"); t.shutdown() }
+        })
+        t.synthesizeToFile(texto, null, java.io.File(ctx.filesDir, "voz-medida.wav"), "medida")
     }
 }
 

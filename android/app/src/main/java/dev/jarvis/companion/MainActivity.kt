@@ -87,7 +87,10 @@ class MainActivity : ComponentActivity() {
         if (i.hasExtra("pitch")) { e.putFloat("pitch", i.getFloatExtra("pitch", 0.88f).coerceIn(0.5f, 1.5f)); mudou = true }
         if (i.hasExtra("ritmo")) { e.putFloat("ritmo", i.getFloatExtra("ritmo", 0.95f).coerceIn(0.5f, 1.5f)); mudou = true }
         if (i.hasExtra("voz")) { e.putString("voz_preferida", i.getStringExtra("voz") ?: ""); mudou = true }
+        i.getStringExtra("genero")?.takeIf { it == "m" || it == "f" }?.let { e.putString("genero", it); mudou = true }
         if (mudou) { e.apply(); Config.evento(this, "ajuste de voz gravado") }
+        // --es gravarvoz "frase": a voz do celular, com o ajuste atual, num arquivo do app (files/voz-medida.wav), para medir tom e ritmo. O Android não deixa capturar o canal de alarme.
+        i.getStringExtra("gravarvoz")?.let { gravarVozCelular(applicationContext, it) }
         // Diagnóstico por ADB (só leitura): --ez rotulos true grava nos eventos o nome que o app resolve para cada pacote da lista de notificações.
         // Se o nome não resolve, o servidor recebe o pacote no lugar do nome e descarta a notificação (visto em 10/11 com a Bíblia).
         if (i.getBooleanExtra("rotulos", false)) {
@@ -123,7 +126,7 @@ class MainActivity : ComponentActivity() {
             val s = Intent(this, FalaService::class.java).putExtra("id", "t" + System.currentTimeMillis().toString(36)).putExtra("texto", frase).putExtra("local", true)
             ContextCompat.startForegroundService(this, s)
         }
-        i.removeExtra("pitch"); i.removeExtra("ritmo"); i.removeExtra("voz"); i.removeExtra("testar")
+        i.removeExtra("pitch"); i.removeExtra("ritmo"); i.removeExtra("voz"); i.removeExtra("genero"); i.removeExtra("gravarvoz"); i.removeExtra("testar")
     }
 
     private fun pedirPermissaoDeNotificacao() {

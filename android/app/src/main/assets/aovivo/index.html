@@ -117,7 +117,7 @@
     cam: $("cam"), audio: $("audio"), modo: $("modo"), textoForm: $("textoForm"), texto: $("texto"), anexo: $("anexo"), menu: $("menuAnexo"), bandeja: $("bandeja"), enviar: $("enviar") };
   var BANDEJA = [];   // anexos escolhidos e ainda não enviados: no econômico vão com a próxima pergunta; no Live, assim que ele estiver conectado
   var FRASE = "";     // digitada antes de a conversa abrir
-  var LV = { estado: "parado", origem: {}, sessao: null, ai: null, sdk: null, stream: null, cam: null, camTimer: 0, camInicio: 0, camSeg: 0,
+  var LV = { estado: "parado", origem: {}, sessao: null, ai: null, sdk: null, stream: null, cam: null, camTimer: 0, camInicio: 0, camSeg: 0, camQuadros: 0,
     modelo: "", duplex: false, inicio: 0, ultimaAtividade: 0, limiteSeg: 1800, ociosoSeg: 600, nFerr: 0, uso: null,
     relogio: 0, raf: 0, ctx: null, anMic: null, anSai: null, mudo: false, linhas: {}, encerrando: false, r: null,
     eco: false, anexando: false, digitado: null, parcialId: "", nPerg: 0 };
@@ -218,7 +218,7 @@
   }
 
   var ROTULO = { listarProximosEventos: "a agenda", listarTarefas: "as tarefas", listarEmailsNaoLidos: "os e-mails", perguntarCaderneta: "a caderneta",
-    lerBiblia: "a Bíblia", consultarSaldoSwile: "o Swile", consultarGastosSwile: "o Swile", horaAtual: "o relógio", localizacaoAtual: "o GPS", buscarConhecimento: "suas anotações",
+    lerBiblia: "a Bíblia", consultarSaldoSwile: "o Swile", consultarGastosSwile: "o Swile", horaAtual: "o relógio", cameraDoCelular: "a câmera", localizacaoAtual: "o GPS", buscarConhecimento: "suas anotações",
     lembrarDeConversas: "conversas antigas", listarAlertasVoz: "os alertas", statusCelular: "o celular" };
 
   async function ferramenta(ev) {
@@ -241,6 +241,18 @@
         var rl = await nativo("local", {});
         if (rl && rl.ok) res = { endereco: rl.endereco || "", latitude: rl.lat, longitude: rl.lon, precisao_metros: rl.precisao };
         else { res = { error: (rl && rl.erro) || "não consegui a posição do GPS" }; erro = true; }
+      } else if (nome === "cameraDoCelular") {
+        var querLigar = !(args.ligar === false || args.ligar === "false");
+        if (!querLigar) { if (LV.cam) camDesligar(); res = { status: "ok", camera: "desligada" }; }
+        else {
+          var falhaCam = LV.cam ? "" : await camLigar();
+          if (falhaCam) { res = { error: falhaCam }; erro = true; }
+          else {
+            for (var esp = 0; esp < 25 && !LV.camQuadros; esp++) await new Promise(function (ok) { setTimeout(ok, 200); });   // só responde com imagem já enviada
+            if (LV.camQuadros) res = { status: "ok", camera: "ligada", nota: "A imagem já está chegando para você. Descreva só o que vê." };
+            else { res = { error: "a câmera ligou, mas a imagem não chegou" }; erro = true; }
+          }
+        }
       } else if (nome === "horaAtual") {
         var d = new Date();
         res = { data: d.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long", year: "numeric" }), hora: d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) };
@@ -502,7 +514,9 @@
 
   async function camLigar() {
     try { LV.cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: 640, height: 360, frameRate: 1 }, audio: false }); }
-    catch (e) { sistema("⚠️ A câmera não foi liberada" + (e && e.name ? " (" + e.name + ")" : "") + "."); LV.cam = null; return; }
+    catch (e) { sistema("⚠️ A câmera não foi liberada" + (e && e.name ? " (" + e.name + ")" : "") + ". Libere em Configurações do celular, Apps, Jarvis, Permissões."); LV.cam = null; return "a permissão da câmera não foi dada no celular"; }
+    if (!LV.sessao || LV.encerrando) { LV.cam.getTracks().forEach(function (t) { t.stop(); }); LV.cam = null; return "a conversa terminou"; }   // encerrou enquanto o Android perguntava
+    LV.camQuadros = 0;
     el.cam.srcObject = LV.cam; el.cam.hidden = false; el.cam.play().catch(function () {});
     el.camBtn.setAttribute("aria-pressed", "true"); LV.camInicio = Date.now();
     var tela = document.createElement("canvas"); tela.width = 640; tela.height = 360; var g = tela.getContext("2d");
@@ -511,8 +525,9 @@
       g.drawImage(el.cam, 0, 0, tela.width, tela.height);
       var q = 0.7, b64 = tela.toDataURL("image/jpeg", q).split(",")[1];
       while (b64.length > 60000 && q > 0.3) { q -= 0.15; b64 = tela.toDataURL("image/jpeg", q).split(",")[1]; }
-      try { await LV.sessao.send({ event_type: "input.video.append", mime_type: "image/jpeg", data: b64 }); } catch (e) {}
+      try { await LV.sessao.send({ event_type: "input.video.append", mime_type: "image/jpeg", data: b64 }); LV.camQuadros++; } catch (e) {}
     }, 1000);
+    return "";
   }
   function camDesligar(silencioso) {
     clearInterval(LV.camTimer);

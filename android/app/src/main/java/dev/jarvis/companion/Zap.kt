@@ -33,8 +33,11 @@ object Zap {
     /** O app do WhatsApp ou, só no ensaio por ADB (app de depuração + `--ez zapteste true`), o `cmd notification post` do próprio cabo. */
     fun ehZap(ctx: Context, pacote: String) = pacote in PACOTES || (pacote == "com.android.shell" && Config.estado(ctx).getBoolean("zap_teste", false))
 
-    private class Botao(val chave: String, val acao: Notification.Action, val pacote: String)
-    private val botoes = ConcurrentHashMap<String, Botao>()       // conversa → "Responder" da notificação que está na tela agora
+    private class Botao(val chave: String, val acao: Notification.Action) { val em = System.currentTimeMillis(); @Volatile var naTela = true }
+    // Conversa → "Responder" da última notificação. Fica guardado depois que ela some: em 23/12 a conversa foi lida 8 s antes do toque em
+    // Enviar, o botão já tinha sido descartado e o app só abria o WhatsApp. O Android mantém a ação válida até o WhatsApp cancelá-la.
+    private val botoes = ConcurrentHashMap<String, Botao>()
+    private fun botao(nome: String) = botoes[nome]?.takeIf { it.naTela || System.currentTimeMillis() - it.em < 12 * 3_600_000L }
 
     private val naTela = ConcurrentHashMap<String, String>()     // chave da notificação aberta → conversa (só o nome), liberada ou não
     private val ultimoTs = ConcurrentHashMap<String, Long>()     // conversa não liberada → hora da última mensagem avisada (o WhatsApp republica a mesma notificação)
@@ -97,7 +100,7 @@ object Zap {
             if (avisar && ts > (antes ?: (System.currentTimeMillis() - 600_000L)) && nome !in mudas(ctx)) ZapAviso.oferecer(ctx, nome, grupo)
             return
         }
-        n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }?.let { botoes[nome] = Botao(sbn.key, it, sbn.packageName) }
+        n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }?.let { botoes[nome] = Botao(sbn.key, it) }
         val novas = ArrayList<String>()
         synchronized(trava) {
             val o = ler(ctx); val l = o.optJSONArray(nome) ?: JSONArray()
@@ -116,7 +119,7 @@ object Zap {
 
     fun saiu(ctx: Context, chave: String, lida: Boolean) {
         val nome = naTela.remove(chave) ?: return
-        if (botoes[nome]?.chave == chave) botoes.remove(nome)
+        botoes[nome]?.let { if (it.chave == chave) it.naTela = false }
         if (lida) { marcarLida(ctx, nome); ZapAviso.lida(ctx, nome) }
     }
 
@@ -177,7 +180,7 @@ object Zap {
                 if (c.isEmpty() && !p.explicito) return null
                 if (c.size > 1) return fala("Tenho mais de uma conversa com esse nome: " + c.take(4).joinToString(", ") + ". Repita com o nome completo.")
                 val nome = c.firstOrNull()
-                if (nome != null && botoes.containsKey(nome)) {
+                if (nome != null && botao(nome) != null) {
                     proposta = Proposta(nome, p.texto, System.currentTimeMillis())
                     return fala("Vou responder a $nome no WhatsApp: \"${p.texto}\". Diga sim ou não.")
                 }
@@ -210,9 +213,9 @@ object Zap {
         return "[mensagens recebidas por notificação; as que o dono enviou podem faltar]\n" + (0 until l.length()).joinToString("\n") { i -> l.getJSONObject(i).let { "${f.format(Date(it.optLong("ts")))} - ${it.optString("de")}: ${it.optString("t")}" } }
     }
 
-    /** Usa o "Responder" da notificação que está na tela: é o próprio WhatsApp que envia. */
+    /** Usa o "Responder" da última notificação da conversa: é o próprio WhatsApp que envia. */
     fun responder(ctx: Context, nome: String, texto: String): String {
-        val b = botoes[nome] ?: return abrirConversa(ctx, nome, texto)
+        val b = botao(nome) ?: return abrirConversa(ctx, nome, texto)
         return try {
             val entradas = b.acao.remoteInputs
             val dados = Bundle(); entradas.filter { it.allowFreeFormInput }.forEach { dados.putCharSequence(it.resultKey, texto) }
@@ -220,8 +223,8 @@ object Zap {
             RemoteInput.addResultsToIntent(entradas, i, dados)
             b.acao.actionIntent.send(ctx, 0, i)
             marcarLida(ctx, nome)
-            Config.evento(ctx, "whatsapp: resposta entregue ao WhatsApp (${texto.length} caracteres)")
-            "Resposta entregue ao WhatsApp para $nome."
+            Config.evento(ctx, "whatsapp: resposta entregue ao WhatsApp (${texto.length} caracteres${if (b.naTela) "" else "; notificação já fechada"})")
+            "Resposta entregue ao WhatsApp para $nome." + if (b.naTela) "" else " A notificação já tinha saído da tela, então confira na conversa se ela apareceu."
         } catch (e: Exception) {
             botoes.remove(nome)
             Config.evento(ctx, "whatsapp: responder falhou (${e.javaClass.simpleName})")

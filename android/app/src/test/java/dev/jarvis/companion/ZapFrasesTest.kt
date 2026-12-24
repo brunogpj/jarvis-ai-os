@@ -16,9 +16,18 @@ class ZapFrasesTest {
             Triple("avisa no grupo da Família que já cheguei", "Família", "Já cheguei"),
             Triple("envia whatsapp pra Ana: Você vem hoje?", "Ana", "Você vem hoje"),
             Triple("Responda para a Maria que horas você chega", "Maria", "Horas você chega"),
+            Triple("responde o João Pedro e diga que vamos resolver amanhã", "João Pedro", "Vamos resolver amanhã"),
+            Triple("responda a Maria e fala: já estou indo", "Maria", "Já estou indo"),
             Triple("manda um bom dia para a Maria no whatsapp", "Maria", "Um bom dia"))) {
             assertEquals(f, nome, e(f)?.nome); assertEquals(f, texto, e(f)?.texto)
         }
+    }
+
+    @Test fun respondeEDigaEhPedidoClaroDeMensagem() {
+        // 23/12: "responde o Fulano e diga que…" virava o nome "Fulano e diga", não casava com ninguém e caía no modelo.
+        assertEquals(true, e("responde o João Pedro e diga que vamos resolver")?.explicito)
+        assertEquals(false, e("responde a pergunta que eu fiz")?.explicito)
+        assertEquals("Ana e Bia", e("responde a Ana e Bia que já vou")?.nome)
     }
 
     @Test fun resumirEQuem() {

@@ -24,7 +24,9 @@ object ZapFrases {
 
     private val ENVIAR = Regex("^(jarvis[, ]+)?(por favor[, ]+)?(responde|responda|responder|diz|diga|fala|fale|avisa|avise|manda|mande|mandar|envia|envie|enviar)( (uma |um )?(mensagem|msg|whatsapp|whats|zap))?( (no|pelo) (whatsapp|whats|zap))? (para o grupo|pro grupo|no grupo|ao grupo|para a|para o|para|pra|pro|ao|a|o) (da |do |de )?")
     private val INVERTIDO = Regex("^(manda|mande|envia|envie|diz|diga) (.+) (para a|para o|para|pra|pro) ([^,:]+) (no|pelo) (whatsapp|whats|zap)$")
-    private val MARCAS = listOf(" dizendo que ", " falando que ", " avisando que ", " dizendo ", " que ", ": ", ", ")
+    // " e diga que " antes de " e diga ": no empate de posição vale a primeira da lista
+    private val E_DIGA = listOf("diga", "diz", "fala", "fale", "avisa", "avise").flatMap { listOf(" e $it que ", " e $it: ", " e $it ") }
+    private val MARCAS = E_DIGA + listOf(" dizendo que ", " falando que ", " avisando que ", " dizendo ", " que ", ": ", ", ")
     private val RESUMIR = Regex("^(jarvis[, ]+)?(por favor[, ]+)?(resume|resuma|resumir|le|leia|ler|mostra|mostre|o que (falaram|disseram|rolou|mandaram)|o que (a |o )?(tem|ha) de novo)( para mim| pra mim)?( (a|o|as|os))?( (conversa|conversas|grupo|mensagem|mensagens|ultimas mensagens|whatsapp|whats|zap))?( (do|no|pelo) (whatsapp|whats|zap))? ?(com a|com o|com|da|do|de|na|no|a|o) (grupo )?(da |do |de )?")
     private val QUEM = Regex("(quem (me )?(mandou|enviou|escreveu|chamou)|tenho (alguma )?(mensagem|mensagens)|(tem|chegou|chegaram) (alguma )?(mensagem|mensagens)|(quais|le|leia|mostra|mostre|resume|resuma) (sao )?(as |minhas |as minhas |as ultimas )?mensagens( novas)?( (do|no) (whatsapp|whats|zap))?$)")
     private val CITA = Regex("(whatsapp|whats|\\bzap\\b)")
@@ -42,7 +44,7 @@ object ZapFrases {
             val nome = limparNome(f.substring(m.range.last + 1, m.range.last + 1 + achado.second))
             val texto = f.substring(m.range.last + 1 + achado.second + achado.first.length).trim().trim('"', '“', '”').trim()
             if (nome.isBlank() || palavras(nome).size > 6 || texto.isBlank() || nome.lowercase() in setOf("mim", "eu", "nós")) return null
-            return Pedido.Enviar(nome, texto.replaceFirstChar { it.uppercase() }, citaZap(p) || m.value.contains("mensagem") || m.value.contains("grupo"))
+            return Pedido.Enviar(nome, texto.replaceFirstChar { it.uppercase() }, citaZap(p) || m.value.contains("mensagem") || m.value.contains("grupo") || achado.first in E_DIGA)
         }
         // "manda um oi para a Maria no WhatsApp": o texto vem antes do nome; só com o WhatsApp citado, para não pegar outro pedido
         INVERTIDO.find(p)?.let { m ->

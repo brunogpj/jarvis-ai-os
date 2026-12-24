@@ -58,6 +58,7 @@ test('Financas.interpretar: NÃO rouba frases do Swile, de ações nem de outros
    'gastei 35 reais no mercado', 'paguei o aluguel', 'registra um gasto de 20 reais', 'cria um alerta para pagar a conta', 'cancela o que vence hoje',
    'abre o app do mercado', 'recebi 450 da Maria', 'apliquei 500 no cofrinho'].forEach(function (f) {
     assert.strictEqual(F.interpretar(f), null, f);
+    assert.strictEqual(F.interpretar('dá uma olhada no meu WhatsApp e veja o que tem a respeito do orçamento do motor'), null, 'orçamento citado numa conversa não é o da caderneta (23/12)');
   });
 });
 

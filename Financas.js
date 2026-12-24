@@ -383,6 +383,8 @@ var Financas = (function () {
     s = s.replace(/\bmercado ?pago\b/g, 'mercadopago');
     // "veja os ajustes na caderneta" / "confira os lançamentos da caderneta": quem confere é a caderneta, não o modelo (19/10: ele inventou um "novo panorama" com saídas e sobra dele).
     if (/\b(veja|ve|confira|confere|olha|olhe|checa|checar|verifique)\b.{0,40}\b(ajustes?|lancamentos?|registros?)\b.{0,30}\bcaderneta\b/.test(s)) return { tipo: 'mes' };
+    // "olha no WhatsApp o que tem sobre o orçamento do motor" respondia o orçamento do mercado (23/12): o assunto é a conversa, não a caderneta.
+    if (/\b(whatsapp|whats|zap)\b/.test(s)) return null;
     // CONSULTOR (fase 4): distribuição da carteira, quanto aportar, simulação, reserva contra o alvo, metas. Recebe a frase SEM tirar
     // vírgula e ponto (são decimais e milhar: "1,5 milhão", "1.000") e vem antes das regras abaixo, que cortam esses sinais.
     if (typeof Consultor !== 'undefined') {

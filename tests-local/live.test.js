@@ -123,3 +123,14 @@ test('Live premium enxuto (19/12): poucas ferramentas, respostas curtas, 1 min s
   const uso = JSON.stringify({ dia: '2026-12-18', seg: 600, n: 2 });
   assert.match(carregar({ props: { LIVE_USO: uso }, fetch: () => { throw new Error('rede'); } }).sb.Live.iniciar({}).erro, /10 minutos/);
 });
+
+test('câmera por voz (23/12): o modelo recebe a ferramenta, a página a executa e o servidor recusa', () => {
+  const { sb, execs } = carregar();
+  const f = sb.Live.ferramentas().filter(x => x.name === 'cameraDoCelular')[0];
+  assert.ok(f && f.parameters.properties.ligar.type === 'boolean');
+  assert.match(sb.Live.instrucoes('Dono'), /cameraDoCelular/);
+  assert.strictEqual(sb.Live.ferramenta('cameraDoCelular', { ligar: true }).status, 'recusado');
+  assert.strictEqual(execs.length, 0);
+  const html = require('fs').readFileSync(require('path').join(__dirname, '../android/app/src/main/assets/aovivo/index.html'), 'utf8');
+  assert.match(html, /nome === "cameraDoCelular"/);
+});

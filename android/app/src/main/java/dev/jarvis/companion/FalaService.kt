@@ -52,8 +52,8 @@ class FalaService : Service() {
         const val LIMITE_CURTA = 160        // até aqui a resposta da conversa sai pela voz do celular
         const val PITCH_JARVIS = 0.88f      // 1.0 é o normal; mais grave que a voz padrão
         const val RITMO_JARVIS = 0.95f
-        fun pitchPadrao(genero: String) = if (genero == "f") 1.0f else PITCH_JARVIS      // a voz feminina não precisa ficar mais grave
-        fun ritmoPadrao(genero: String) = if (genero == "f") 1.25f else RITMO_JARVIS
+        fun pitchPadrao(genero: String) = if (genero == "f") 0.85f else PITCH_JARVIS      // feminina: 0.85 = 222 Hz, a Zephyr tem 219
+        fun ritmoPadrao(genero: String) = if (genero == "f") 1.22f else RITMO_JARVIS
     }
 
     private val fila = Executors.newSingleThreadExecutor()
@@ -239,7 +239,7 @@ class FalaService : Service() {
      * as do Google com sufixo "ptd" e "pte" em pt-BR são as masculinas, então entram primeiro. Grave um pouco (pitch) e fala um
      * pouco mais devagar, como o narrador. A voz escolhida fica registrada para conferir de ouvido e trocar se não agradar.
      */
-    // Feminina (23/12): acompanha a "Zephyr" da nuvem; a mesma frase levou 12,9 s aqui e 10 s lá, daí o ritmo 1.25.
+    // Feminina (23/12): acompanha a "Zephyr" da nuvem; a mesma frase levou 12,9 s aqui e 10 s lá, daí o ritmo 1.22.
     private fun ajustarVoz(t: TextToSpeech) = ajustarVozCelular(this, t)
 
     private fun falarComTts(texto: String) {

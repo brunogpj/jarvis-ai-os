@@ -1905,6 +1905,12 @@ function _resolverVozGemini(nome) {
   return null;
 }
 
+/** As três properties que definem a voz do Jarvis, para o mesmo nome em todos os lugares; null se o nome não existe. */
+function _propsDaVoz(nome) {
+  var v = _resolverVozGemini(nome);
+  return v ? { TTS_VOICE: 'pt-BR-Chirp3-HD-' + v, TTS_VOICE_GEMINI: v, LIVE_VOZ: v } : null;
+}
+
 /** Lista as vozes pt-BR disponíveis, priorizando as famílias premium. */
 function vozesTTS(token) {
   var s = getSessionUser(token); if (!s) return { ok: false, erro: 'Sessão expirada.' };
@@ -3375,7 +3381,7 @@ function doPost(e) {
         return json({ ok: false, erro: 'não autorizado' });
       }
       var _PERMITIDAS_CF = {
-        FALA_PROATIVA_LOCAL: /^(sim|nao)$/, FALA_RESPOSTAS_LOCAL: /^(sim|nao)$/,
+        VOZ_JARVIS: /^[a-z]{3,20}$/, FALA_PROATIVA_LOCAL: /^(sim|nao)$/, FALA_RESPOSTAS_LOCAL: /^(sim|nao)$/,
         MODO_FALA_VOZ: /^(nuvem|auto|local)$/, FALA_VOLUME_DB: /^(1[0-6]|[0-9])$/,
         FALA_FORMATO: /^(ogg|wav)$/, FALA_ARQUIVO_UNICO: /^(sim|nao)$/, ANDROID_FALAR: /^(sim|nao)$/, ANDROID_CONTROLES: /^(sim|nao)$/, ANDROID_CONTROLES_FALLBACK: /^(sim|nao)$/, ANDROID_TELEMETRIA: /^(sim|nao)$/, ANDROID_NOTIFICAR: /^(sim|nao)$/, GEOCERCA_BRIEFING: /^(sim|nao)$/, INSIGHT_OFERTA_VOZ: /^(sim|nao)$/, TTS_PERFIL: /^(sim|nao)$/, PROATIVO_MAX_DIA: /^([1-9]|1[0-9]|20)$/, ANDROID_API_TOKEN: /^[a-f0-9]{48}$/, ANDROID_API_ESTRITO: /^(sim|nao)$/, ANDROID_NOTIF: /^(sim|nao|sombra)$/, NOTIF_APPS: /^[a-z0-9áéíóúâêôãõç.=,_ -]{1,400}$/, ANDROID_NOTIF_APPS: /^[a-z0-9áéíóúâêôãõç.=,_ -]{1,400}$/, ROTA_JEV_NOVAS: /^(sim|nao)$/, FERRAMENTAS_JEV: /^(nao|adiciona|sim)$/, INJECAO_JEV: /^(sim|nao)$/, ACAO_JEV: /^(sim|nao)$/, CATEGORIA_JEV: /^(sim|nao)$/, TTS_STYLE: /^[A-Za-zÀ-ÿ ,.\-]{0,120}$/, FERRAMENTAS_JEV_ADD: /^0?\.\d{1,2}$/, FERRAMENTAS_JEV_REMOVE_CONH: /^0?\.\d{1,2}$/, FERRAMENTAS_JEV_REMOVE: /^0?\.\d{1,2}$/, CONFIRMA_JEV: /^(sim|nao)$/, MONITOR_GMAIL_JEV: /^(sim|nao)$/, BUSCA_DRIVE_ATIVA: /^(sim|nao)$/, FILE_SEARCH_ATIVA: /^(sim|nao)$/, FS_LOTE: /^\d{1,2}$/, FS_MAX_MB: /^\d{1,2}$/, FS_MAX: /^\d{2,4}$/, FS_EXCLUIR: /^[^\r\n]{0,200}$/, BUSCA_DRIVE_MAX: /^\d{2,4}$/, WEB_MONITOR_JEV: /^(sim|nao)$/, WEB_MONITOR_JEV_CORTE: /^0?\.\d{1,2}$/, MONITOR_GMAIL_JEV_CORTE: /^0?\.\d{1,2}$/, FIN_AVISOS_ATIVO: /^(sim|nao)$/, FIN_NOME_DONO: /^[a-zà-ÿ ]{3,80}$/, FIN_CPF_DONO: /^\d{3}\.\d{3}$/, FIN_REMETENTES_AUTO: /^[a-zà-ÿ ;=]{0,300}$/,
         // consultor (fase 4): margem na conta (R$), taxa ao mês (decimal), reserva-alvo (meses) e pausa do rebalanceamento (data)
@@ -3386,6 +3392,13 @@ function doPost(e) {
         var v = String(body.valores[k]).toLowerCase().trim();
         if (!_PERMITIDAS_CF[k]) { errCf.push(k + ': chave não permitida'); return; }
         if (!_PERMITIDAS_CF[k].test(v)) { errCf.push(k + ': valor inválido "' + v + '"'); return; }
+        // VOZ_JARVIS (23/12) não é uma property: troca de uma vez a voz das respostas (Cloud), dos briefings (Gemini) e do Ao vivo.
+        if (k === 'VOZ_JARVIS') {
+          var trocaVz = _propsDaVoz(v);
+          if (!trocaVz) { errCf.push('VOZ_JARVIS: voz desconhecida "' + v + '"'); return; }
+          Object.keys(trocaVz).forEach(function (kv) { mudCf[kv] = { antes: spCf.getProperty(kv), agora: trocaVz[kv] }; spCf.setProperty(kv, trocaVz[kv]); });
+          return;
+        }
         // Segredo nunca volta na resposta (nem o valor de antes).
         mudCf[k] = (k === 'ANDROID_API_TOKEN') ? { antes: spCf.getProperty(k) ? '(oculto)' : null, agora: '(oculto)' } : { antes: spCf.getProperty(k), agora: v };
         spCf.setProperty(k, v);

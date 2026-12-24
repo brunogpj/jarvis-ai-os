@@ -397,7 +397,27 @@
   function paraFala(t) {   // tira o que não se fala: markdown, links, emojis de enfeite
     return String(t || "").replace(/§MIDIA§[\s\S]*/, "").replace(/https?:\/\/\S+/g, "").replace(/[*_#>`|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 3500);
   }
+  // 23/12: "liga a câmera e me fala o que está vendo" foi dito no Econômico (o orbe abre nele) e virou "abri o app da câmera".
+  // Aqui não há vídeo ao vivo: tira uma foto e pergunta sobre ela.
+  function pedeCamera(t) {
+    var s = String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (/\b(app|aplicativo|desliga|desligue)\b/.test(s)) return false;
+    return /\b(liga|ligue|ligar|ativa|ative|usa|use)\b.{0,20}\bcamera\b/.test(s) || /\bo que (voce|vc|ce) (esta|ta) (vendo|enxergando)\b/.test(s);
+  }
+  async function fotoEco(t) {
+    legenda(LV.parcialId, "user", t, false);
+    var aviso = "No Econômico eu olho por foto. Tire uma que eu te digo o que vejo.";
+    legenda("j" + Date.now(), "model", aviso, false);
+    estado("falando", "Abrindo a câmera…"); await nativo("eco_falar", { texto: aviso });
+    if (!LV.eco || LV.encerrando) return;
+    await escolherAnexo("camera");
+    if (!LV.eco || LV.encerrando) return;
+    if (!BANDEJA.length) { sistema("Nenhuma foto tirada. Para eu ver ao vivo, encerre e escolha Live 1 · premium."); return; }
+    LV.parcialId = "f" + Date.now();
+    await perguntarEco("O que aparece nesta foto que acabei de tirar?");
+  }
   async function perguntarEco(t) {
+    if (!BANDEJA.length && pedeCamera(t)) return fotoEco(t);
     var idU = LV.parcialId || ("u" + Date.now());
     var junto = BANDEJA; BANDEJA = []; desenharBandeja();
     junto.forEach(mostrarNaConversa);

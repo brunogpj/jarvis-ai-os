@@ -134,3 +134,10 @@ test('câmera por voz (23/12): o modelo recebe a ferramenta, a página a executa
   const html = require('fs').readFileSync(require('path').join(__dirname, '../android/app/src/main/assets/aovivo/index.html'), 'utf8');
   assert.match(html, /nome === "cameraDoCelular"/);
 });
+
+test('câmera no Econômico (23/12): o pedido vira foto, sem pegar outros assuntos', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../android/app/src/main/assets/aovivo/index.html'), 'utf8').replace(/\r/g, '');
+  const pede = new Function(html.match(/function pedeCamera[\s\S]*?\n  \}/)[0] + ';return pedeCamera')();
+  ['Ligue a câmera e me fale o que você está vendo', 'liga a câmera', 'o que você está vendo?', 'usa a câmera pra ver isso'].forEach(f => assert.ok(pede(f), f));
+  ['desliga a câmera', 'abre o aplicativo da câmera', 'liga a lanterna', 'o que eu tenho hoje', 'O que aparece nesta foto que acabei de tirar?'].forEach(f => assert.ok(!pede(f), f));
+});

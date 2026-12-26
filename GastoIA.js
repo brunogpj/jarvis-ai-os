@@ -20,14 +20,16 @@ var GastoIA = (function () {
 
   /* Preços em dólar por 1 milhão de tokens. i = entrada de texto/imagem/vídeo, ia = entrada de áudio, o = saída
    * (inclui os tokens de raciocínio), oa = saída de ÁUDIO ou IMAGEM (modelos de TTS e de imagem).
+   * c = quanto custa o token de entrada que veio do CACHE implícito, como fração da entrada normal (página de preços lida em
+   * 25/12/2026). Sem c = a página não publica preço de cache (ou não foi conferida) e NÃO há desconto: o gasto nunca fica subestimado.
    * dobraEm: a partir dessa data o preço dobra (anunciado na página de preços). O primeiro padrão que casar vale. */
   var PRECOS = [
     { re: /^gemini-decision/,              i: 0.10, o: 0 },      // Decisions API: só entrada, zero token de saída
     { re: /^gemini-transcribe/,            i: 1.25, o: 7.50 },
-    { re: /^gemini-4-carbon/,              i: 4.00, o: 20.00 },
-    { re: /^gemini-4-argon/,               i: 4.00, o: 20.00 },  // desde 15/12/2026 vai para o Carbon e é cobrado como ele
-    { re: /^gemini-4-neon/,                i: 3.00, o: 15.00 },
-    { re: /^gemini-4-hydrogen/,            i: 1.50, o: 7.50 },
+    { re: /^gemini-4-carbon/,              i: 4.00, o: 20.00, c: 0.05 },
+    { re: /^gemini-4-argon/,               i: 4.00, o: 20.00, c: 0.05 },  // desde 15/12/2026 vai para o Carbon e é cobrado como ele
+    { re: /^gemini-4-neon/,                i: 3.00, o: 15.00, c: 0.05 },
+    { re: /^gemini-4-hydrogen/,            i: 1.50, o: 7.50, c: 0.05 },
     { re: /^gemini-embedding-001/,         i: 0.15, o: 0 },
     { re: /^gemini-3\.8-flash-lite-tts/,   i: 0.50, o: 0.50, oa: 6.00,  dobraEm: '2027-01-01' },
     { re: /^gemini-3\.8-flash-tts/,        i: 0.50, o: 0.50, oa: 9.00,  dobraEm: '2027-01-01' },
@@ -38,13 +40,14 @@ var GastoIA = (function () {
     { re: /^gemini-2\.5-flash-image/,      i: 0.30, o: 2.50, oa: 30.00 },
     { re: /^gemini-nano-banana/,           i: 1.50, o: 7.50, oa: 30.00 },
     { re: /^gemini-embedding/,             i: 0.20, o: 0 },
-    { re: /^gemini-3\.1-pro/,              i: 2.00, o: 12.00 },
-    { re: /^gemini-3-flash-preview/,       i: 0.50, ia: 1.00, o: 3.00 },
-    { re: /^gemini-3\.5-flash-lite/,       i: 0.30, o: 2.50 },
-    { re: /^gemini-3\.1-flash-lite/,       i: 0.25, ia: 0.50, o: 1.50 },
+    { re: /^gemini-3\.1-pro/,              i: 2.00, o: 12.00, c: 0.1 },
+    { re: /^gemini-3-flash-preview/,       i: 0.50, ia: 1.00, o: 3.00, c: 0.1 },
+    { re: /^gemini-3\.5-flash-lite/,       i: 0.30, o: 2.50, c: 0.1 },
+    { re: /^gemini-3\.1-flash-lite/,       i: 0.25, ia: 0.50, o: 1.50, c: 0.1 },
+    { re: /^gemini-3\.[68]-flash/,         i: 0.75, o: 3.75, c: 0.1, dobraEm: '2027-01-01' },
     { re: /^gemini-3\.[5-8]-flash/,        i: 0.75, o: 3.75, dobraEm: '2027-01-01' },
     { re: /^gemini-2\.5-pro/,              i: 1.25, o: 10.00 },
-    { re: /^gemini-2\.5-flash-lite/,       i: 0.10, ia: 0.30, o: 0.40 },
+    { re: /^gemini-2\.5-flash-lite/,       i: 0.10, ia: 0.30, o: 0.40, c: 0.1 },
     { re: /^gemini-2\.5-flash/,            i: 0.30, ia: 1.00, o: 2.50 },
   ];
   // Modelo que não está na tabela: cobra como o Flash mais caro, para o gasto nunca ficar subestimado.
@@ -57,10 +60,33 @@ var GastoIA = (function () {
     var m = String(modelo || '').toLowerCase(), p = PRECO_DESCONHECIDO;
     for (var i = 0; i < PRECOS.length; i++) { if (PRECOS[i].re.test(m)) { p = PRECOS[i]; break; } }
     var f = (p.dobraEm && String(hojeISO || _hoje()) >= p.dobraEm) ? 2 : 1;
-    return { i: p.i * f, ia: (p.ia != null ? p.ia : p.i) * f, o: p.o * f, oa: (p.oa != null ? p.oa : p.o) * f };
+    return { i: p.i * f, ia: (p.ia != null ? p.ia : p.i) * f, o: p.o * f, oa: (p.oa != null ? p.oa : p.o) * f, c: p.c != null ? p.c : 1 };
   }
 
   function _tok(v) { var n = Number(v); return isFinite(n) && n > 0 ? n : 0; }
+
+  /** Tokens de áudio numa lista de detalhes por modalidade do usageMetadata. */
+  function _audio(lista) {
+    var n = 0;
+    (lista || []).forEach(function (d) { if (/AUDIO/i.test(String(d.modality))) n += _tok(d.tokenCount); });
+    return n;
+  }
+
+  /**
+   * Quanto o cache implícito poupou nesta chamada, em dólar. PURA. Até 25/12/2026 o contador cobrava a entrada inteira
+   * pelo preço cheio e o teto podia desligar a chave paga antes da hora. promptTokenCount JÁ inclui os tokens em cache.
+   * Sem o detalhe por tipo, o desconto vai primeiro para o texto, que é o mais barato (erra para mais, nunca para menos).
+   */
+  function economiaCacheUSD(modelo, uso, hojeISO) {
+    uso = uso || {};
+    var p = _preco(modelo, hojeISO), entrada = _tok(uso.promptTokenCount);
+    var cache = Math.min(_tok(uso.cachedContentTokenCount), entrada);
+    if (!cache || p.c >= 1) return 0;
+    var audioEntrada = Math.min(_audio(uso.promptTokensDetails), entrada);
+    var audio = uso.cacheTokensDetails ? _audio(uso.cacheTokensDetails) : cache - (entrada - audioEntrada);
+    audio = Math.max(0, Math.min(audio, cache, audioEntrada));
+    return ((cache - audio) * p.i + audio * p.ia) * (1 - p.c) / 1e6;
+  }
 
   /**
    * Custo em DÓLAR de uma chamada, a partir do usageMetadata da resposta. PURA.
@@ -71,16 +97,15 @@ var GastoIA = (function () {
     uso = uso || {};
     var p = _preco(modelo, hojeISO);
     var entradaTotal = _tok(uso.promptTokenCount) + _tok(uso.toolUsePromptTokenCount);
-    var entradaAudio = 0;
-    (uso.promptTokensDetails || []).forEach(function (d) { if (/AUDIO/i.test(String(d.modality))) entradaAudio += _tok(d.tokenCount); });
-    entradaAudio = Math.min(entradaAudio, entradaTotal);
+    var entradaAudio = Math.min(_audio(uso.promptTokensDetails), entradaTotal);
     var saidaTotal = _tok(uso.candidatesTokenCount) + _tok(uso.thoughtsTokenCount);
     var saidaMidia = 0;
     (uso.candidatesTokensDetails || []).forEach(function (d) { if (/AUDIO|IMAGE/i.test(String(d.modality))) saidaMidia += _tok(d.tokenCount); });
     // TTS sem detalhe por modalidade: toda a saída é áudio
     if (!saidaMidia && /tts/i.test(String(modelo))) saidaMidia = saidaTotal;
     saidaMidia = Math.min(saidaMidia, saidaTotal);
-    return ((entradaTotal - entradaAudio) * p.i + entradaAudio * p.ia + (saidaTotal - saidaMidia) * p.o + saidaMidia * p.oa) / 1e6;
+    return ((entradaTotal - entradaAudio) * p.i + entradaAudio * p.ia + (saidaTotal - saidaMidia) * p.o + saidaMidia * p.oa) / 1e6
+      - economiaCacheUSD(modelo, uso, hojeISO);
   }
 
   function _mes() { return _hoje().slice(0, 7); }
@@ -111,6 +136,13 @@ var GastoIA = (function () {
       var m = String(modelo || '?');
       var pm = d.porModelo[m] || (d.porModelo[m] = { n: 0, usd: 0 });
       pm.n += 1; pm.usd += usd;
+      // Entrada e cache só contam a partir de 25/12/2026: num mês já em andamento a parte do cache vale para o que veio depois.
+      var ent = extras.usdDireto != null ? 0 : _tok(uso && uso.promptTokenCount);
+      if (ent) {
+        var cac = Math.min(_tok(uso.cachedContentTokenCount), ent);
+        pm.ent = (pm.ent || 0) + ent; pm.cache = (pm.cache || 0) + cac;
+        d.econ = (d.econ || 0) + economiaCacheUSD(modelo, uso);
+      }
       d.ultimo = Date.now();
       _gravar(d);
       _avisarLimiares(d);
@@ -139,11 +171,15 @@ var GastoIA = (function () {
     var d = _ler(), c = cambio(), t = teto();
     var brl = d.usd * c, dia = Number(_hoje().slice(8, 10));
     var diasMes = new Date(Date.UTC(Number(_hoje().slice(0, 4)), Number(_hoje().slice(5, 7)), 0)).getUTCDate();
-    var porModelo = {};
-    Object.keys(d.porModelo).forEach(function (k) { porModelo[k] = { chamadas: d.porModelo[k].n, brl: Math.round(d.porModelo[k].usd * c * 100) / 100 }; });
+    var porModelo = {}, ent = 0, cac = 0;
+    var parte = function (x, y) { return y > 0 ? Math.round(x / y * 1000) / 10 : null; };
+    Object.keys(d.porModelo).forEach(function (k) {
+      var m = d.porModelo[k]; ent += m.ent || 0; cac += m.cache || 0;
+      porModelo[k] = { chamadas: m.n, brl: Math.round(m.usd * c * 100) / 100, cachePct: parte(m.cache || 0, m.ent || 0) };
+    });
     return { mes: d.mes, gastoBRL: Math.round(brl * 100) / 100, tetoBRL: t, pct: Math.round(brl / t * 1000) / 10,
              projecaoBRL: Math.round(brl / Math.max(dia, 1) * diasMes * 100) / 100, chamadas: d.n, buscas: d.buscas,
-             porModelo: porModelo, cambio: c, esgotado: brl >= t, mesAnterior: d.ant || null };
+             porModelo: porModelo, cache: { pct: parte(cac, ent), economiaBRL: Math.round((d.econ || 0) * c * 100) / 100 }, cambio: c, esgotado: brl >= t, mesAnterior: d.ant || null };
   }
 
   /** O teto do mês foi atingido? (GEMINI_ORCAMENTO_ATIVO=nao desliga a trava.) */
@@ -155,5 +191,5 @@ var GastoIA = (function () {
     } catch (e) { return false; }
   }
 
-  return { registrar: registrar, custoUSD: custoUSD, estado: estado, esgotado: esgotado, cambio: cambio, teto: teto, PRECOS: PRECOS };
+  return { registrar: registrar, custoUSD: custoUSD, economiaCacheUSD: economiaCacheUSD, estado: estado, esgotado: esgotado, cambio: cambio, teto: teto, PRECOS: PRECOS };
 })();

@@ -202,3 +202,43 @@ test('config_gemini: recusa o que não está na lista (chaves de API, embedding)
   assert.strictEqual(p.getProperty('GEMINI_API_KEY'), null, 'nunca grava chave de API por essa rota');
   assert.strictEqual(p.getProperty('GEMINI_MODEL'), 'gemini-2.5-flash', 'valor inválido não altera nada');
 });
+
+// ---------- Cache implícito do Gemini (25/12/2026): a parte repetida do pedido custa 10% (Gemini 4: 5%) ----------
+test('custoUSD: tokens em cache pagam o preço com desconto, e o desconto acompanha a dobra de 2027', function () {
+  var G = gasto().GastoIA;
+  var uso = { promptTokenCount: 1e6, cachedContentTokenCount: 8e5, candidatesTokenCount: 0 };
+  perto(G.custoUSD('gemini-3.8-flash', uso, '2026-12-25'), 0.2 * 0.75 + 0.8 * 0.075);
+  perto(G.custoUSD('gemini-3.8-flash', uso, '2027-01-01'), 0.2 * 1.50 + 0.8 * 0.15);
+  perto(G.custoUSD('gemini-3.5-flash-lite', uso, '2026-12-25'), 0.2 * 0.30 + 0.8 * 0.03);
+  perto(G.custoUSD('gemini-4-hydrogen', uso, '2026-12-25'), 0.2 * 1.50 + 0.8 * 0.075);
+});
+
+test('custoUSD: sem preço de cache conhecido não há desconto, e cache maior que a entrada não deixa o custo negativo', function () {
+  var G = gasto().GastoIA;
+  var uso = { promptTokenCount: 1e6, cachedContentTokenCount: 1e6 };
+  perto(G.custoUSD('gemini-9-novo', uso, '2026-12-25'), 0.75);
+  perto(G.custoUSD('gemini-3.8-flash-lite-tts', uso, '2026-12-25'), 0.50);
+  perto(G.custoUSD('gemini-3.8-flash', { promptTokenCount: 1e6, cachedContentTokenCount: 9e6 }, '2026-12-25'), 0.075);
+  perto(G.custoUSD('gemini-3.8-flash', { promptTokenCount: 1e6, cachedContentTokenCount: 'x' }, '2026-12-25'), 0.75);
+});
+
+test('custoUSD: cache de áudio usa o preço do áudio; sem detalhe por tipo, o desconto vai primeiro para o texto (mais barato)', function () {
+  var G = gasto().GastoIA;
+  var uso = { promptTokenCount: 1e6, promptTokensDetails: [{ modality: 'AUDIO', tokenCount: 5e5 }], cachedContentTokenCount: 5e5 };
+  perto(G.custoUSD('gemini-3.1-flash-lite', uso, '2026-12-25'), 0.5 * 0.50 + 0.5 * 0.025);
+  uso.cacheTokensDetails = [{ modality: 'AUDIO', tokenCount: 5e5 }];
+  perto(G.custoUSD('gemini-3.1-flash-lite', uso, '2026-12-25'), 0.5 * 0.25 + 0.5 * 0.05);
+});
+
+test('estado: mostra a parte da entrada que veio do cache e a economia; mês gravado antes da mudança não quebra', function () {
+  var antigo = JSON.stringify({ mes: '2026-12', usd: 1, n: 3, buscas: 0, porModelo: { 'gemini-3.8-flash': { n: 3, usd: 1 } }, avisos: {}, ant: null });
+  var s = gasto({ GEMINI_GASTO: antigo }, '2026-12-25'), G = s.GastoIA;
+  assert.strictEqual(G.estado().cache.pct, null);
+  G.registrar('gemini-3.8-flash', { promptTokenCount: 1e6, cachedContentTokenCount: 6e5 });
+  G.registrar('gemini-3.8-flash', { promptTokenCount: 1e6 });
+  var e = G.estado();
+  assert.strictEqual(e.cache.pct, 30);
+  assert.strictEqual(e.cache.economiaBRL, Math.round(0.6 * 0.675 * 5.7 * 100) / 100);
+  assert.strictEqual(e.porModelo['gemini-3.8-flash'].cachePct, 30);
+  perto(e.gastoBRL, Math.round((1 + 0.4 * 0.75 + 0.6 * 0.075 + 0.75) * 5.7 * 100) / 100);
+});

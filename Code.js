@@ -10546,7 +10546,7 @@ function _custosMontar(g, cfg) {
   return { ok: true, mes: g.mes, gastoBRL: gasto, tetoBRL: teto, pct: Number(g.pct) || 0, projecaoBRL: proj, chamadas: Number(g.chamadas) || 0, buscas: Number(g.buscas) || 0,
            cambio: Number(g.cambio) || null, status: status, mediaDia: Math.round(mediaDia * 100) / 100,
            diasAteTeto: (!g.esgotado && mediaDia > 0 && teto > gasto) ? Math.floor((teto - gasto) / mediaDia) : null,
-           mesAnterior: ant != null ? { mes: g.mesAnterior.mes, brl: ant } : null, porModelo: porModelo,
+           mesAnterior: ant != null ? { mes: g.mesAnterior.mes, brl: ant } : null, porModelo: porModelo, cache: g.cache || null,
            modelos: cfg.modelos || {}, somentePago: String(cfg.ordem || '') === 'billing_first' && String(cfg.freeOnly || '').toLowerCase() !== 'true',
            ordem: cfg.ordem || null, travaAtiva: String(cfg.travaAtiva || 'sim').toLowerCase() !== 'nao', chaves: cfg.chaves || {}, capGoogle: cfg.capGoogle || null };
 }

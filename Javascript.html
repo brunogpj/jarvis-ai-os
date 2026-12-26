@@ -1805,6 +1805,7 @@
           barra + k +
           '<div class="fin-sub">Por modelo</div>' + (linhas ? '<div class="md-tab"><table class="cs-tab"><thead><tr><th>Modelo</th><th class="num">Chamadas</th><th class="num">Gasto</th><th>Parte</th></tr></thead><tbody>' + linhas + '</tbody></table></div>' : '<p class="dash-empty">Nenhuma chamada paga neste mês.</p>') +
           '<div class="dash-card__sub">' + cfg + '</div>' +
+          (d.cache && d.cache.pct != null ? '<div class="dash-card__sub">Cache do Gemini: <b>' + String(d.cache.pct).replace(".", ",") + '%</b> do que foi enviado saiu com desconto, ' + brlFmt(d.cache.economiaBRL) + ' poupados desde que a medição começou.</div>' : '') +
           '<div class="dash-card__sub">Estimativa do Jarvis (tokens × tabela de preços, câmbio ' + String(d.cambio).replace(".", ",") + '), não a fatura. ' +
           (d.travaAtiva ? "Ao atingir o teto a chave paga sai da cascata até o mês virar." : "A trava do teto está DESLIGADA.") + '</div>';
         registrarSistema("custos", (d.capGoogle || d.status === "esgotado") ? "critico" : (d.status === "atencao" ? "atencao" : "ok"));

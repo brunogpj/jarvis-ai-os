@@ -65,6 +65,15 @@ test('gasto de mesmo valor já lançado pergunta antes; o "mesmo assim" grava', 
   assert.strictEqual(s.AppExtras.documento(Object.assign({ confirmado: true }, b)).criado, true);
 });
 
+test('razão social em várias linhas: nome sem corte feio, categoria Transporte e aviso de repetido já na leitura', function () {
+  var s = sb({ despesas: [{ data: hoje(sb())[0], valor: 33, descricao: 'Ônibus' }] }), h = hoje(s);
+  var r = s.AppExtras.documento({ op: 'ler', texto: 'Comprovante de Pagamento\n' + h[1] + ', às 06:45\nTotal:\nR$ 33\nDe\nCarlos Exemplo Silva\nCPF: ***.111.222-**\nPara\nCONSORCIO FICTICIO DO SERVICO COLETIVO DE\nPASSAGEIROS POR ONIBUS\nCNPJ: 00.000.000/0001-00' });
+  assert.deepStrictEqual([r.valor, r.sentido, r.nome, r.categoria], [33, 'gasto', 'Consorcio Ficticio do Servico Coletivo', 'Transporte']);
+  assert.match(r.aviso, /Já existe um gasto desse valor: Ônibus/); assert.strictEqual(s.posts.length, 0);
+  s.AppExtras.documento(Object.assign({ op: 'registrar', confirmado: true }, J(r)));
+  assert.strictEqual(s.posts[0].corpo.categoria, 'Transporte');
+});
+
 test('registrar recusa dado torto', function () {
   var s = sb(), ok = { op: 'registrar', sentido: 'gasto', valor: 5, data: '2026-12-29', nome: 'X', chave: 'abcdefghijkl1234' };
   [{ valor: -1 }, { valor: 20001 }, { data: '29/12' }, { sentido: 'proprio' }, { chave: 'x' }, { op: 'apagar' }].forEach(function (m) { assert.strictEqual(s.AppExtras.documento(Object.assign({}, ok, m)).ok, false); });

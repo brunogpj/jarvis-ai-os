@@ -16,6 +16,7 @@ var AppExtras = (function () {
   function _plano(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
 
   // ---------------------------------------------------------------- comprovante
+  var CATEGORIAS = ['Mercado', 'Alimentação', 'Transporte', 'Saúde', 'Lazer', 'Compras', 'Casa', 'Educação', 'Trabalho', 'Outros'];
   var _PAGOU = /^(origem|de|pagador|quem pagou|dados d[eo] (quem pagou|pagador)|remetente|quem enviou|conta de origem|enviado por)\b\s*:?\s*/;
   var _RECEBEU = /^(destino|para|recebedor|quem recebeu|dados d[eo] (quem recebeu|recebedor)|favorecido|destinatario|beneficiario|quem vai receber|conta de destino|estabelecimento)\b\s*:?\s*/;
   var _ROTULO = /^(nome|cpf|cnpj|cpf\/cnpj|instituicao|agencia|conta|chave|banco|tipo|valor|data|id|codigo|autenticacao|numero|horario|hora|descricao|mensagem)\b/;
@@ -24,7 +25,22 @@ var AppExtras = (function () {
   function _nome(l) {
     var t = String(l || '').replace(/^nome\s*:?\s*/i, '').replace(/\s{2,}/g, ' ').trim(), n = _plano(t);
     if (t.length < 3 || t.length > 70 || /r\$|\d{2}\/\d{2}|\d{4,}|\*{2,}/i.test(t) || !/[a-z]{3}/.test(n)) return '';
-    return (_ROTULO.test(n) || _PAGOU.test(n + ' ') || _RECEBEU.test(n + ' ')) ? '' : t.substring(0, 60);
+    return (_ROTULO.test(n) || _PAGOU.test(n + ' ') || _RECEBEU.test(n + ' ')) ? '' : t;
+  }
+  /** Razão social comprida quebra em várias linhas, todas em MAIÚSCULAS: junta as seguintes até o próximo rótulo. */
+  function _inteiro(linhas, i, nome) {
+    if (nome !== nome.toUpperCase()) return nome;
+    for (var j = i + 1; j <= i + 3 && j < linhas.length; j++) {
+      var p = _nome(linhas[j]);
+      if (!p || p !== p.toUpperCase()) break;
+      nome += ' ' + p;
+    }
+    return nome;
+  }
+  /** Até 45 letras, sem cortar palavra nem terminar em "de". */
+  function _curto(n) {
+    if (n.length > 45) n = n.substring(0, 46).replace(/\s+\S*$/, '');
+    return n.replace(/(\s+(d[aeo]s?|e|em|por|para))+$/i, '');
   }
   /** O nome que segue o rótulo, na mesma linha ou nas três de baixo (o OCR separa rótulo e valor). */
   function _depoisDe(linhas, re) {
@@ -32,13 +48,13 @@ var AppExtras = (function () {
       var n = _plano(linhas[i]).trim(), m = n.match(re);
       if (!m) continue;
       var resto = linhas[i].trim().substring(m[0].length), achado = /^[a-zà-ÿ]/.test(resto) ? '' : _nome(resto);   // "Para sua segurança…" não é nome
-      if (achado) return achado;
+      if (achado) return _inteiro(linhas, i, achado);
       if (resto.replace(/[^A-Za-zÀ-ÿ]/g, '').length > 2) continue;         // "Para sua segurança…" não é o rótulo "Para"
       for (var j = i + 1; j <= i + 3 && j < linhas.length; j++) {
         var nj = _plano(linhas[j]).trim();
         if (_PAGOU.test(nj + ' ') || _RECEBEU.test(nj + ' ')) break;
         achado = _nome(linhas[j]);
-        if (achado) return achado;
+        if (achado) return _inteiro(linhas, j, achado);
       }
     }
     return '';
@@ -60,14 +76,24 @@ var AppExtras = (function () {
     else if (/pix recebido|voce recebeu|transferencia recebida|recebemos/.test(n)) sentido = 'receita';
     else if (/pix enviado|voce (enviou|pagou|transferiu)|pagamento (aprovado|realizado|efetuado)|compra aprovada|via (do )?(cliente|estabelecimento)|\b(debito|credito)\b/.test(n)) sentido = 'gasto';
     else sentido = 'duvida';
-    var nome = Financas.nomeCurto(sentido === 'receita' ? pagou : (recebeu || c.descricao || ''));
+    var todo = sentido === 'receita' ? pagou : (recebeu || c.descricao || ''), nome = Financas.nomeCurto(_curto(todo));
     var e2e = t.replace(/\s/g, '').match(/E\d{20}[A-Za-z0-9]{11}/), dia = Utilities.formatDate(new Date(Date.now() - c.dias * 86400000), TZ, 'yyyy-MM-dd');
     var hora = (t.match(/\b([01]\d|2[0-3])[:h]([0-5]\d)\b/) || [''])[0];
     return { ok: true, valor: c.valor, data: dia, sentido: sentido, nome: nome, meio: c.meio || 'Pix / débito',
-             categoria: sentido === 'receita' ? 'Outros' : (nome ? Financas.categoriaDe(nome) : 'Outros'),
+             categoria: sentido === 'receita' ? 'Outros' : (todo ? Financas.categoriaDe(todo) : 'Outros'),
              chave: _chave(e2e ? e2e[0] : [c.valor, dia, hora, _plano(nome)].join('|')) };
   }
   function _chave(s) { return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8)).replace(/[^A-Za-z0-9]/g, '').substring(0, 20); }
+
+  /** Já existe lançamento de mesmo valor perto dessa data? → frase, '' (não) ou null (a caderneta não respondeu). */
+  function _igual(receita, valor, data) {
+    if (receita) return Financas.receitaRecente(valor) ? 'O Jarvis já registrou uma receita desse mesmo valor nos últimos dias.' : '';
+    var d = new Date(data + 'T12:00:00Z').getTime(), dia = function (n) { return new Date(d + n * 86400000).toISOString().substring(0, 10); };
+    var l = Financas.lancamentos(dia(-1), dia(1));
+    if (!l.ok) return null;
+    var x = l.despesas.filter(function (g) { return Math.abs(Number(g.valor) - valor) < 0.005; })[0];
+    return x ? 'Já existe um gasto desse valor: ' + (x.descricao || 'sem nome') + ', em ' + String(x.data).substring(8, 10) + '/' + String(x.data).substring(5, 7) + '.' : '';
+  }
 
   function _registrar(b) {
     var valor = Math.round(Number(b.valor) * 100) / 100, data = String(b.data || ''), chave = String(b.chave || '');
@@ -75,20 +101,13 @@ var AppExtras = (function () {
     if (!(valor > 0 && valor <= 20000) || !/^\d{4}-\d{2}-\d{2}$/.test(data) || !/^[A-Za-z0-9]{12,40}$/.test(chave) || (!receita && b.sentido !== 'gasto')) return { ok: false, mensagem: 'Faltam dados para registrar.' };
     if (b.confirmado !== true) {
       // A notificação do banco costuma já ter registrado o mesmo Pix: um segundo lançamento contaria duas vezes.
-      var igual = '';
-      if (receita) { if (Financas.receitaRecente(valor)) igual = 'O Jarvis já registrou uma receita desse mesmo valor nos últimos dias.'; }
-      else {
-        var d = new Date(data + 'T12:00:00Z').getTime(), dia = function (n) { return new Date(d + n * 86400000).toISOString().substring(0, 10); };
-        var l = Financas.lancamentos(dia(-1), dia(1));
-        if (!l.ok) return { ok: false, mensagem: 'A caderneta não respondeu. Não gravei nada; tente de novo daqui a pouco.' };
-        var x = l.despesas.filter(function (g) { return Math.abs(Number(g.valor) - valor) < 0.005; })[0];
-        if (x) igual = 'Já existe um gasto desse valor: ' + (x.descricao || 'sem nome') + ', em ' + String(x.data).substring(8, 10) + '/' + String(x.data).substring(5, 7) + '.';
-      }
+      var igual = _igual(receita, valor, data);
+      if (igual === null) return { ok: false, mensagem: 'A caderneta não respondeu. Não gravei nada; tente de novo daqui a pouco.' };
       if (igual) return { ok: false, repetido: true, mensagem: igual + ' Registrar mesmo assim?' };
     }
     var r;
     if (receita) r = Financas.registrarReceita({ origem: 'vz', chave: chave, data: data, valor: valor, categoria: 'Outros', descricao: nome || 'Receita extra' });
-    else r = Financas.registrarGasto({ origem: 'vz', chave: chave, data: data, valor: valor, meio: b.meio === 'Cartão de crédito' ? b.meio : 'Pix / débito', categoria: nome ? Financas.categoriaDe(nome) : 'Outros', descricao: nome || 'Comprovante' });
+    else r = Financas.registrarGasto({ origem: 'vz', chave: chave, data: data, valor: valor, meio: b.meio === 'Cartão de crédito' ? b.meio : 'Pix / débito', categoria: CATEGORIAS.indexOf(b.categoria) >= 0 ? b.categoria : (nome ? Financas.categoriaDe(nome) : 'Outros'), descricao: nome || 'Comprovante' });
     if (!r.ok) return { ok: false, mensagem: 'A caderneta não aceitou agora. Não gravei nada; tente de novo daqui a pouco.' };
     if (r.criado === false) return { ok: true, mensagem: 'Esse comprovante já estava na caderneta. Não dupliquei.' };
     Financas.guardarDesfazer(receita ? { tipo: 'receita', chave: chave, valor: valor, descricao: nome || 'Receita extra' } : { tipo: 'gasto', via: 'vz', chave: chave, valor: valor, descricao: nome });
@@ -98,7 +117,12 @@ var AppExtras = (function () {
   function documento(b) {
     var lock, r;
     try {
-      if (b.op === 'ler') { r = lerComprovante(b.texto); _evento('app:comprovante', r.ok, r.ok ? 'lido · ' + r.sentido : 'não lido'); return r; }
+      if (b.op === 'ler') {
+        r = lerComprovante(b.texto);
+        // avisa ANTES do toque: a notificação do banco costuma já ter lançado o mesmo pagamento
+        if (r.ok && (r.sentido === 'gasto' || r.sentido === 'receita')) r.aviso = _igual(r.sentido === 'receita', r.valor, r.data) || '';
+        _evento('app:comprovante', r.ok, r.ok ? 'lido · ' + r.sentido + (r.aviso ? ' · já existe' : '') : 'não lido'); return r;
+      }
       if (b.op !== 'registrar') return { ok: false, mensagem: 'Pedido desconhecido.' };
       lock = LockService.getScriptLock();
       if (!lock.tryLock(15000)) { lock = null; return { ok: false, mensagem: 'O Jarvis está ocupado. Toque de novo em instantes.' }; }

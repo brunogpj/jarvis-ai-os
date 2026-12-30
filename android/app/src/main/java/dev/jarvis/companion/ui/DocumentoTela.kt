@@ -189,9 +189,10 @@ private fun Resultado(l: Codigos.Lido, escopo: CoroutineScope) {
                 Botoes { BotaoFino("Abrir") { abrirLink(ctx, l.url) }; BotaoFino("Copiar") { copiar(ctx, "Endereço", l.url) } }
             }
             is Codigos.Outro -> {
-                Text("Código lido", style = MaterialTheme.typography.titleMedium, color = Paleta.Texto)
+                val produto = l.texto.length == 13 && l.texto.all { it.isDigit() }
+                Text(if (produto) "Código de um produto" else "Código lido", style = MaterialTheme.typography.titleMedium, color = Paleta.Texto)
                 Text(l.texto.take(600), style = MaterialTheme.typography.bodyMedium, color = Paleta.Texto2, modifier = Modifier.padding(top = 4.dp))
-                Text("Não reconheci como nota, boleto ou Pix.", style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario, modifier = Modifier.padding(top = 6.dp))
+                Text(if (produto) "É o código da embalagem. O da nota ou do CT-e é o mais comprido, com 44 números, perto de \"Chave de acesso\"." else "Não reconheci como nota, boleto ou Pix.", style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario, modifier = Modifier.padding(top = 6.dp))
                 Botoes { BotaoFino("Copiar") { copiar(ctx, "Código", l.texto) } }
             }
         }
@@ -203,9 +204,9 @@ private fun Resultado(l: Codigos.Lido, escopo: CoroutineScope) {
 private fun CartaoComprovante(c: JSONObject, escopo: CoroutineScope) {
     val ctx = LocalContext.current
     var resp by remember(c) { mutableStateOf<String?>(null) }
-    var repetido by remember(c) { mutableStateOf<String?>(null) }
+    val sentido = c.optString("sentido"); val nome = c.optString("nome"); val aviso = c.optString("aviso")
+    var repetido by remember(c) { mutableStateOf(if (aviso.isNotBlank()) sentido else null) }
     var andando by remember(c) { mutableStateOf(false) }
-    val sentido = c.optString("sentido"); val nome = c.optString("nome")
     fun registrar(s: String, confirmado: Boolean = false) {
         if (andando) return
         andando = true; resp = null; repetido = null
@@ -227,9 +228,10 @@ private fun CartaoComprovante(c: JSONObject, escopo: CoroutineScope) {
         Text((if (nome.isBlank()) "" else (if (sentido == "receita") "De $nome, " else "Para $nome, ")) + (if (d.size == 3) "${d[2]}/${d[1]}/${d[0]}" else ""), style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto2)
         Text(when (sentido) { "gasto" -> "Parece um gasto seu, categoria ${c.optString("categoria")}."; "receita" -> "Parece dinheiro que você recebeu."; "proprio" -> "É uma transferência entre contas suas: não é gasto nem receita."; else -> "Não deu para saber se você pagou ou recebeu." },
             style = MaterialTheme.typography.bodyMedium, color = if (sentido == "duvida") Paleta.Atencao else Paleta.Texto2, modifier = Modifier.padding(top = 8.dp))
+        if (aviso.isNotBlank() && resp == null) Text("$aviso Pode ser este mesmo.", style = MaterialTheme.typography.bodyMedium, color = Paleta.Atencao, modifier = Modifier.padding(top = 8.dp))
         val feito = resp?.startsWith("✓") == true
         if (!feito) Botoes {
-            if (repetido != null) Pilula("Registrar mesmo assim", onClick = { registrar(repetido!!, true) }, destaque = true)
+            if (repetido != null) Pilula("Registrar mesmo assim", onClick = { registrar(repetido!!, true) }, destaque = false)
             else if (andando) Text("Registrando…", style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto2, modifier = Modifier.padding(vertical = 10.dp))
             else {
                 Pilula("Registrar gasto", onClick = { registrar("gasto") }, destaque = sentido == "gasto")

@@ -70,7 +70,7 @@ fun MaisTela(estado: EstadoApp, p: DadosPainel, modifier: Modifier = Modifier) {
         // o widget antigo e o "Hoje" se confundem na lista do sistema: aqui ele entra com um toque
         var temWidget by remember { mutableStateOf(dev.jarvis.companion.WidgetHoje.ids(ctx).isNotEmpty()) }
         androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { temWidget = dev.jarvis.companion.WidgetHoje.ids(ctx).isNotEmpty(); onPauseOrDispose { } }
-        if (!temWidget) Atalho(Icones.Hoje, "Widget Hoje", "Colocar o próximo compromisso na tela inicial") { dev.jarvis.companion.WidgetHoje.fixar(ctx) }
+        if (!temWidget) Atalho(Icones.Hoje, "Widget Hoje", "Colocar o próximo compromisso na tela inicial") { temWidget = true; dev.jarvis.companion.WidgetHoje.fixar(ctx) }   // some logo: dois toques criavam dois widgets
         Spacer(Modifier.height(14.dp)); Divisor(); Spacer(Modifier.height(14.dp))
         val nNot = d?.optJSONArray("notificacoes")?.length() ?: 0
         Atalho(Icones.Sino, "Avisos do celular", if (nNot == 0) "Nada por enquanto" else "Os $nNot mais recentes") { estado.secao = "avisos" }

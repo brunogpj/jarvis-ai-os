@@ -153,7 +153,8 @@ var Gemini = (function () {
     for (var i = 0; i < tentativas.length; i++) {
       var t = tentativas[i];
       var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + t.model + ':generateContent?key=' + encodeURIComponent(t.key);
-      var body = _comThinking(payload, t.model);   // THINK-1: ajusta thinkingConfig por modelo + tira o hint interno
+      // Perfil do dono só pela chave paga (Perfil.js): a gratuita recebe o mesmo pedido sem o bloco.
+      var body = _comThinking(t.tier !== 'faturamento' && typeof Perfil !== 'undefined' ? Perfil.limparPayload(payload) : payload, t.model);   // THINK-1: ajusta thinkingConfig por modelo + tira o hint interno
       var res;
       try {
         res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
@@ -448,6 +449,7 @@ var Gemini = (function () {
   function _marcarReserva(quem) { try { CacheService.getScriptCache().put('ULTIMO_RESERVA', quem, 3600); } catch (e) {} }
 
   function gerarTextoFallback(system, user, historico) {
+    if (typeof Perfil !== 'undefined') system = Perfil.semPerfil(system);   // outros provedores nunca recebem o perfil do dono
     var anKey = (_p('ANTHROPIC_API_KEY') || '').trim();
     var orKey = (_p('OPENROUTER_API_KEY') || '').trim();
     var nvKey = (_p('NVIDIA_API_KEY') || '').trim();

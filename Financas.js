@@ -748,13 +748,23 @@ var Financas = (function () {
    * "caiu 1.002,50 no voucher e 67,98 na mobilidade" → {itens:[{carteira, valor}], referencia} | {erro} | null.
    * Conservadora: exige verbo de recarga + carteira do Swile + valor. Pergunta ("quanto caiu?") não entra.
    */
-  function interpretarRecarga(msg) {
+  // O reconhecedor de voz escreve "Valter" ou "vaucher" quando ele diz "voucher" (30/12). Só troca se a frase já fala de recarga ou de outra carteira.
+  function _ouvido(msg) {
+    var m = String(msg || '');
+    return /\b(recarga|swile|mobilidade|alimenta[cç]|refei[cç])/i.test(m) ? m.replace(/\b(valter|v[ao]ucher|baucher|valcher)\b/gi, 'voucher') : m;
+  }
+  /** `soValores`: o Jarvis acabou de perguntar quanto caiu, então valor + carteira bastam. */
+  function interpretarRecarga(msg, soValores) {
+    msg = _ouvido(msg);
     var s = _norm(msg).replace(/[?]/g, '');
     if (!s) return null;
     if (/\b(quanto|qual|quais|quando|sera que)\b/.test(s)) return null;
     if (/\b(gastei|paguei|comprei|gasto|compra)\b/.test(s)) return null;
     var verbo = /\b(recarga|recarreg\w*|cre?ditou|creditaram|caiu|cairam|entrou|entraram|depositou|depositaram|liberou|liberaram|chegou|chegaram)\b/.test(s);
     var carteira = /\b(voucher|vouchers|alimentacao|refeicao|mobilidade|combustivel|swile|suav|suail|beneficio|beneficios)\b/.test(s);
+    // "registra 1050 no voucher e 230 na mobilidade": sem a palavra recarga, só vale com as DUAS carteiras (uma só pode ser uma compra)
+    if (!verbo) verbo = /\b(registr|lanc|anot|coloc|adicion)\w*/.test(s) && /\b(voucher|alimentacao|refeicao)\b/.test(s) && /\b(mobilidade|combustivel)\b/.test(s) && !/\bsaldo\b/.test(s) && /\d/.test(s);
+    if (soValores) { if (!/\d/.test(s)) return null; verbo = carteira = true; }
     if (!verbo || !carteira) return null;
     if (typeof _finLerSaldoDeTexto !== 'function') return null;
     var lido = _finLerSaldoDeTexto(_numerosSimples(msg));
@@ -767,6 +777,16 @@ var Financas = (function () {
     if (itens.some(function (i) { return i.valor > 5000; })) return { erro: 'Esse valor passa de cinco mil reais, o limite do Jarvis. Registre direto na caderneta.' };
     return { itens: itens, referencia: _referenciaRecarga(s, Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd')) };
   }
+
+  /** Ele quer registrar a recarga mas não disse os valores ("você não fez o registro do valor do voucher"). Pergunta e compra não entram. */
+  function pedidoRecarga(msg) {
+    var s = _norm(_ouvido(msg));
+    if (!s || /\d/.test(s) || /\b(quanto|qual|quais|quando|onde|saldo|gastei|paguei|comprei|gastos?|compras?|tarefas?|agenda|lembretes?)\b/.test(s)) return false;
+    if (/\bnao (registr|lanc|anot)(e|a|es|as|ar)\b/.test(s)) return false;   // "não registre"
+    return /\b(registr|lanc|anot)\w*\b/.test(s) && (/\b(voucher|vouchers|swile)\b/.test(s) || (/\b(recarga|caiu|entrou)\b/.test(s) && /\b(alimentacao|refeicao|mobilidade|beneficios?)\b/.test(s)));
+  }
+  var _PERGUNTA_RECARGA = 'Registro sim. Quanto caiu em cada carteira? Diga, por exemplo: mil no alimentação e duzentos na mobilidade, em números.';
+  function _pedirRecarga() { return { pend: { tipo: 'recarga', aguarda: 'valores' }, resp: _PERGUNTA_RECARGA }; }
 
   /** Recarga do voucher/mobilidade no Worker. → {ok, dados} | {ok:false, erro, codigo} (cru, para diagnóstico também). */
   function registrarRecarga(chave, carteira, valor, referencia) {
@@ -782,10 +802,10 @@ var Financas = (function () {
 
   var ACOES = {
     recarga: {
-      propor: function (msg) {
-        var r = interpretarRecarga(msg);
-        if (!r) return null;
-        if (r.erro) return { resp: r.erro };
+      propor: function (msg, soValores) {
+        var r = interpretarRecarga(msg, soValores);
+        if (!r) return pedidoRecarga(msg) ? _pedirRecarga() : null;
+        if (r.erro) return /\d/.test(msg) ? { resp: r.erro } : _pedirRecarga();   // sem número nenhum: pergunta e espera, em vez de só reclamar
         var total = r.itens.reduce(function (t, i) { return t + i.valor; }, 0);
         var p = { tipo: 'recarga', itens: r.itens, referencia: r.referencia, id: Utilities.getUuid().replace(/-/g, '').slice(0, 12) };
         return { pend: p, resp: (total >= 3000 ? 'Esse valor é alto. ' : '') + 'Confirma a recarga de ' + _mesFalado(r.referencia) + ': ' + _frasearItens(r.itens) + '? Diga sim ou não.' };
@@ -1067,7 +1087,8 @@ var Financas = (function () {
       if (!/comprovante|recibo|\bpix\b|pagamento|cupom|nota fiscal/.test(n)) return false;
       var c = lerComprovante('Comprovante ' + t);
       if (!c || c.erro) return false;
-      var f = t.match(/(?:favorecido|recebedor|estabelecimento|destinat[aá]rio|loja|benefici[aá]rio)\s*:\s*([^\n(]+)/i);
+      var f = t.match(/(?:favorecido|recebedor|estabelecimento|destinat[aá]rio|loja|benefici[aá]rio)\s*:\s*([^\n(]+)/i)
+        || t.match(/\bpara\s+(?:[oa]\s+)?([A-ZÀ-Ý][a-zà-ÿ]+(?:\s+(?:d[aeo]s?\s+)?[A-ZÀ-Ý][a-zà-ÿ]+)+)/);   // "Pix de R$ X … para Joana Fictícia dos Santos"
       if (f) c.descricao = f[1].trim().slice(0, 50).trim();
       c.dia = _dataGasto(c.dias); delete c.dias;   // guarda a data, não "há N dias": o pedido pode vir depois da meia-noite
       _cachePut('fin_comprovante', c, 1800);
@@ -1077,9 +1098,10 @@ var Financas = (function () {
   ACOES.comprovanteLido = {
     propor: function (msg) {
       var s = _norm(msg);
-      if (!/^(por favor |pode )?(registr|lanc|anot|coloc|adicion)\w*\b/.test(s) || /\d/.test(s) || /\b(wiki|tarefas?|agenda|lembretes?|notas|ponto|quilometr\w*)\b/.test(s)) return null;
+      var pede = /^(por favor |pode )?(registr|lanc|anot|coloc|adicion)\w*\b/.test(s) || /\b(quero|queria|preciso|gostaria)( que)?( voce| vc)? (registr|lanc|anot|coloc|adicion)\w*\b/.test(s);
+      if (!pede || pedidoRecarga(msg) || /\d/.test(s) || /\b(wiki|tarefas?|agenda|lembretes?|notas|ponto|quilometr\w*)\b/.test(s)) return null;
       var daCaderneta = /\b(caderneta|controle financeiro|meus gastos|minhas financas)\b/.test(s);
-      if (!daCaderneta && !/\b(ess[ea]|est[ea]|o|a) (gasto|compra|recarga|despesa|pagamento|comprovante|pix|passagem)\b/.test(s)) return null;
+      if (!daCaderneta && !/\bmeus registros\b|\b(registr|lanc|anot)\w* isso\b|\b(ess[ea]|est[ea]|o|a) (gasto|compra|recarga|despesa|pagamento|comprovante|pix|passagem)\b/.test(s)) return null;
       var c = _cacheGet('fin_comprovante');
       if (!c) return daCaderneta ? { resp: 'Para registrar na caderneta eu preciso do valor, do lugar e de como você pagou. Diga, por exemplo: gastei 80 reais em passagem no pix.' } : null;
       var mc = s.match(new RegExp('\\b(?:como|em|na categoria|categoria)\\s+(' + _CAT_ALT + ')\\b'));
@@ -2045,6 +2067,14 @@ var Financas = (function () {
       while (tentativas++ < 3 && _FILLER.test(s)) s = s.replace(_FILLER, '');
       if (!s) return null;
       var pend = _cacheGet('fin_pendente');
+      if (pend && pend.aguarda === 'valores') {
+        // perguntou quanto caiu na recarga: valor + carteira completam; "não" cancela; outra frase segue o caminho dela (e a pergunta continua aberta)
+        if (_NAO.test(s)) { _cacheDel('fin_pendente'); return { resp: 'Certo, não registrei nada.' }; }
+        if (_SIM.test(s) && s.split(' ').length <= 3) return { resp: _PERGUNTA_RECARGA };
+        var comV = ACOES.recarga.propor(msg, true);
+        if (comV && !/\b(gastei|paguei|comprei|recebi)\b/.test(s)) { _cachePut('fin_pendente', comV.pend || pend, comV.pend && !comV.pend.aguarda ? PEND_S : 600); return { resp: comV.resp }; }
+        pend = null;
+      }
       if (pend && pend.aguarda === 'meio') {
         // falta só a forma de pagamento: a próxima frase responde isso (ou cancela)
         if (_NAO.test(s)) { _cacheDel('fin_pendente'); return { resp: 'Certo, não registrei nada.' }; }
@@ -2126,7 +2156,7 @@ var Financas = (function () {
       for (var i = 0; i < tipos.length; i++) {
         var pr = ACOES[tipos[i]].propor(msg);
         if (!pr) continue;
-        if (pr.pend) _cachePut('fin_pendente', pr.pend, PEND_S); else _cacheDel('fin_pendente');
+        if (pr.pend) _cachePut('fin_pendente', pr.pend, pr.pend.aguarda === 'valores' ? 600 : PEND_S); else _cacheDel('fin_pendente');
         return { resp: pr.resp };
       }
       return null;
@@ -2134,6 +2164,27 @@ var Financas = (function () {
       Logger.log('[Financas.conversar] ' + e.message);
       return null;
     }
+  }
+
+  /**
+   * Mensagem COM anexo (30/12: a foto da recarga foi direto ao modelo, que disse não ter ferramenta). Vale só o que o dono ESCREVEU, com valor: recarga ou
+   * gasto. Propõe como sempre; nada do arquivo é lido aqui. → texto da proposta ou null (segue para o modelo ler o anexo).
+   */
+  function proporComAnexo(msg) {
+    try {
+      if (!configurado()) return null;
+      var pr = null;
+      ['recarga', 'gasto'].some(function (k) { pr = ACOES[k].propor(msg); if (!pr || !pr.pend || pr.pend.aguarda === 'valores') pr = null; return !!pr; });
+      if (!pr) return null;
+      _cachePut('fin_pendente', pr.pend, PEND_S);
+      return pr.resp;
+    } catch (e) { return null; }
+  }
+  /** Pediu para registrar a recarga mandando só a foto: depois da leitura, a pergunta dos valores (o saldo da tela não é o valor que caiu). */
+  function perguntarRecarga(msg) {
+    if (!configurado() || !pedidoRecarga(msg)) return '';
+    _cachePut('fin_pendente', _pedirRecarga().pend, 600);
+    return _PERGUNTA_RECARGA;
   }
 
   /** Dados do cartão "Finanças" do Dashboard (16/10): tudo do resumo da caderneta, calculado lá; aqui só se escolhe o que mostrar. Nunca lança. */
@@ -2177,7 +2228,7 @@ var Financas = (function () {
   return { receitaRecente: receitaRecente, lerComprovante: lerComprovante, nomeCurto: nomeCurto, detalharGastos: detalharGastos, lancamentos: lancamentos, proporConciliacao: proporConciliacao, painel: painel, configurado: configurado, resumo: resumo, falar: falar, interpretar: interpretar, responder: responder, AJUDA: AJUDA,
            avisos: avisos, verificarAvisos: verificarAvisos,
            registrarGastoSwile: registrarGastoSwile, desfazerGastoSwile: desfazerGastoSwile, falarSaldoSwile: falarSaldoSwile,
-           interpretarRecarga: interpretarRecarga, lembrarComprovante: lembrarComprovante, conversar: conversar, registrarRecarga: registrarRecarga, desfazerRecarga: desfazerRecarga,
+           interpretarRecarga: interpretarRecarga, lembrarComprovante: lembrarComprovante, proporComAnexo: proporComAnexo, perguntarRecarga: perguntarRecarga, conversar: conversar, registrarRecarga: registrarRecarga, desfazerRecarga: desfazerRecarga,
            interpretarGasto: interpretarGasto, categoriaDe: categoriaDe, registrarGasto: registrarGasto, desfazerGasto: desfazerGasto, guardarDesfazer: guardarDesfazer,
            _postBruto: _post, ehDoDono: ehDoDono, proporEntrada: proporEntrada, proporBancoGenerico: proporBancoGenerico, proporPagamentoFatura: proporPagamentoFatura, sugerirCategoria: sugerirCategoria, relatorio: relatorio, interpretarRelatorio: interpretarRelatorio, perguntarCategoria: _perguntarCategoria, registrarReceita: registrarReceita, desfazerReceita: desfazerReceita, remetenteAutomatico: remetenteAutomatico, nomeCurto: nomeCurto };
 })();

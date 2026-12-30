@@ -110,6 +110,8 @@ var AnexosApp = (function () {
       // Conversa do WhatsApp, ou áudio encaminhado sem pergunta: modelo sem ferramentas, que devolve ações como botões (ZapApp.js).
       if (!soLer && typeof ZapApp !== 'undefined' && (ZapApp.ehConversa(v.anexos) || (!msg && ZapApp.soAudio(v.anexos)))) { doZap = ZapApp.analisar(v.anexos, msg); resp = doZap.texto; }
       if (!resp && msg && !soLer) { try { resp = Conciliacao.executar(msg, v.anexos); financeira = !!resp; } catch (eC) { resp = null; } }
+      // o que ELE escreveu junto da foto ("caiu 1050 no voucher…") vale como pedido, com a proposta e o "sim" de sempre; o anexo continua sendo só dado
+      if (!resp && msg && !soLer) { try { resp = Financas.proporComAnexo(msg); financeira = !!resp; } catch (eF) { resp = null; } }
       var escrito = !soLer && typeof ChatEscrito !== 'undefined' && ChatEscrito.ativo(corpo);
       var uid = soLer ? null : _uid(email), h = _historico(uid, escrito);
       if (!resp) {
@@ -119,6 +121,7 @@ var AnexosApp = (function () {
         if (v.anexos.some(function (a) { return a.tipo === 'inline'; })) pedido += '\n\n[Se alguma parte do anexo estiver ilegível, cortada ou inaudível, diga qual; não complete por conta própria.]';
         if (corpo.economico === true && !soLer) pedido += '\n\n[A resposta será falada: responda em 2 a 4 frases, sem tabela nem lista.]';
         resp = _limpar(Jarvis.ask(email, pedido, h.historico, v.anexos.length > 1 ? v.anexos : v.anexos[0], { interativo: true, soLeitura: soLer, historicoInteiro: escrito }));
+        if (msg && !soLer) { try { var pr = Financas.perguntarRecarga(msg); if (pr) resp += '\n\n' + pr; } catch (eR) {} }
       } else resp = _limpar(resp);
       if (!resp) resp = 'Li o anexo, mas não consegui montar uma resposta. Tente de novo.';
       if (uid) {

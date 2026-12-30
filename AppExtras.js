@@ -63,6 +63,10 @@ var AppExtras = (function () {
   /** PURA (fora o nome do dono). → {ok, valor, data, sentido: 'gasto'|'receita'|'proprio'|'duvida', nome, meio, categoria, chave} */
   function lerComprovante(texto) {
     var t = String(texto || '').substring(0, 6000), linhas = t.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+    // A tela do Swile traz SALDO, não pagamento: em 30/12 ela foi registrada como receita e inflou o livre. A recarga tem o caminho dela.
+    var nt = _plano(t);
+    if (/swile|refeicao e alimentacao/.test(nt) && !/comprovante|compra (aprovada|realizada)|pagamento (aprovado|realizado|efetuado)/.test(nt))
+      return { ok: false, mensagem: 'Isso parece a tela do Swile, não um comprovante. Recarga não é receita: escreva no Chat, por exemplo, "caiu 1000 no voucher e 200 na mobilidade", e responda sim.' };
     var c = Financas.lerComprovante('Comprovante ' + t.replace(/R\$\s*\n\s*/g, 'R$ ')
       .replace(/\b(\d{1,2})[ .]+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*[ .,]+(\d{4})\b/gi, '$1/$2/$3'));   // "03 DEZ 2026"
     if (!c) return { ok: false, mensagem: 'Não achei um valor em reais nesse comprovante. Tente uma foto mais reta e com mais luz.' };

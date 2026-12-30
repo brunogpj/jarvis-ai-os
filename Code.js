@@ -1823,7 +1823,7 @@ function askIA(mensagem, token, historico, anexo, conversaId) {
   var _donoCh = Jarvis._isOwner(sessao.email);
   if (_donoCh && !extra.resposta) {
     try {
-      if (temAnexo) { var _cv = Conciliacao.executar(String(mensagem || ''), anexoConjunto || [anexo]); if (_cv) extra.resposta = _cv; }
+      if (temAnexo) { var _cv = Conciliacao.executar(String(mensagem || ''), anexoConjunto || [anexo]) || Financas.proporComAnexo(String(mensagem || '')); if (_cv) extra.resposta = _cv; }
       else if (typeof Financas !== 'undefined' && Financas.conversar) { var _fc = Financas.conversar(String(mensagem || '')); if (_fc && _fc.resp) extra.resposta = _fc.resp; }
     } catch (eFin) {}
   }
@@ -6430,18 +6430,27 @@ function _bancoParse(app, titulo, texto) {
     // 05/12: o aviso real trouxe "O valor que NOME … te enviou" e o remetente virou "O Valor Que NOME…". Tira o começo da frase.
     var _limpaRem = function (r) { return String(r || '').trim().replace(/^(?:o|um|seu)\s+(?:valor|pix|dinheiro|pagamento|dep[oó]sito)\s+(?:que|de)\s+/i, '').trim(); };
     m = x.match(reEnv) || t.match(reEnv);
-    if (m && !/^voc[eê]\b/i.test(m[1].trim())) return { entrada: true, origem: 'mp', valor: _finNum(m[2]), remetente: _limpaRem(m[1]), instituicao: '', auto: false };
+    // Sem \b depois de "você": para o JavaScript o "ê" não é letra, a trava nunca casava e "Você enviou R$ X" virou entrada (30/12).
+    if (m && !/^voc[eê](?![a-zà-ÿ])/i.test(m[1].trim())) return { entrada: true, origem: 'mp', valor: _finNum(m[2]), remetente: _limpaRem(m[1]), instituicao: '', auto: false };
     // Título "Você recebeu R$ X" / "Você recebeu um Pix de R$ X" e o NOME só no corpo ("De NOME" ou "NOME te enviou um Pix").
     m = t.match(/voc[eê] recebeu (?:um )?(?:pix|dinheiro|transfer[eê]ncia)?\s*(?:de )?R\$\s*([\d.,]*\d)\.?$/i);
     if (m) {
       var quem = (x.match(/^(?:de|enviado por)\s+(.+?)\.?$/i) || x.match(/^(.+?)\s+(?:te enviou|te transferiu|enviou|transferiu)\b/i) || [])[1];
-      if (quem && !/^voc[eê]\b/i.test(quem.trim())) return { entrada: true, origem: 'mp', valor: _finNum(m[1]), remetente: _limpaRem(quem), instituicao: '', auto: false };
+      if (quem && !/^voc[eê](?![a-zà-ÿ])/i.test(quem.trim())) return { entrada: true, origem: 'mp', valor: _finNum(m[1]), remetente: _limpaRem(quem), instituicao: '', auto: false };
     }
     // PIX ENVIADO e PAGAMENTO DE CONTA (10/11: Cemig, Copasa e Implay pagos pelo saldo não entraram; o texto real não foi guardado). Saída do saldo da conta
     // = Pix/débito; conta com código de barras = Boleto. Registra sozinho; se for uma conta fixa da caderneta, _bancoParaCaderneta marca a conta como paga
     // em vez de criar gasto (não conta duas vezes). Pix para ele mesmo vira transferência entre contas.
     m = junto.match(/voc[eê] (?:enviou|transferiu|fez)(?: um)?(?: pix)?(?: de)?\s+R\$\s*([\d.,]*\d)\s+(?:para|pra|a)\s+(.+?)\.?$/i);
     if (m) return { origem: 'mp', valor: _finNum(m[1]), estabelecimento: m[2].trim(), meio: 'Pix / débito', auto: true, pixEnviado: true };
+    // Valor no título e destino no corpo (REAL, 30/12): "Você enviou R$ X | Transferência feita para MP*MP pelo seu Cartão de Crédito Mercado Pago."
+    // = Pix pago com o cartão: entra na fatura, não sai do saldo. "MP*MP" é o próprio Mercado Pago, não o nome de quem recebeu.
+    m = t.match(/^voc[eê] (?:enviou|transferiu)(?: um pix)?(?: de)?\s+R\$\s*([\d.,]*\d)\.?$/i);
+    var dst = m && x.match(/transfer[eê]ncia (?:feita |enviada |realizada )?para\s+(.+?)(?:\s+(?:pelo|pela|com)\s+(?:o |a )?(?:seu|sua)\b.*)?\.?$/i);
+    if (dst) {
+      var noCartao = /cart[aã]o de cr[eé]dito/i.test(x), nomeD = /\*/.test(dst[1]) ? '' : dst[1].trim();
+      return { origem: 'mp', valor: _finNum(m[1]), estabelecimento: nomeD || (noCartao ? 'Pix pelo cartão de crédito' : 'Pix enviado'), meio: noCartao ? 'Cartão de crédito' : 'Pix / débito', auto: true, pixEnviado: !noCartao };
+    }
     if (/pagamento de conta|conta paga|voc[eê] pagou (?:uma|sua|a) conta|pagamos (?:a |sua )?conta|pagamento (?:da conta|do boleto)|boleto pago/i.test(junto)
         && !/agend|vence|vencimento|lembrete|n[aã]o (?:foi|conseguimos)|recusad|falhou|cancelad/i.test(junto)) {
       var vc = junto.match(/R\$\s*([\d.,]*\d)/);
@@ -6618,7 +6627,9 @@ function _bancoParaCaderneta(d, opts) {
     var existente = null;
     try { existente = Firestore.getDoc(_FIN_COL, idFin); } catch (eG) {}
     // Aviso guardado como "formato desconhecido" que o parser passou a entender pode ser reprocessado (bancoSimular com executar), uma vez.
-    if (existente && !(existente.tipo === 'banco_desconhecido' && !p.desconhecido)) return { regra: 'gasto_banco', acao: 'gasto_banco', jaRegistrado: true };
+    // Idem para o envio que tinha sido lido como entrada e ainda esperava a resposta dele (30/12).
+    var relido = existente && existente.tipo === 'entrada_banco' && existente.caderneta === 'aguarda_confirmacao' && !p.entrada && !p.desconhecido;
+    if (existente && !relido && !(existente.tipo === 'banco_desconhecido' && !p.desconhecido)) return { regra: 'gasto_banco', acao: 'gasto_banco', jaRegistrado: true };
     if (p.estorno) return _bancoEstorno(d, p, idFin, em, dia, opts);
     if (p.desconhecido) {
       // Itaú com valor que não dá para interpretar com segurança: guarda o texto BRUTO (coleção de retenção longa) para escrever o parser em cima de texto real e avisa.

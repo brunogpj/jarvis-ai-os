@@ -28,7 +28,7 @@ test('Ação inventada: "Pronto, enviei o e-mail" sem ferramenta e com o JEV cer
   var s = sb({ noul: 0.95 });
   var r = s.Jarvis._hookAcaoSemFonte('Pronto, enviei o e-mail para o João.', {});
   assert.match(r, /^Pronto, enviei o e-mail para o João\./);
-  assert.match(r, /nenhuma ferramenta rodou neste turno, então essa ação NÃO foi executada/);
+  assert.match(r, /nenhuma ferramenta de ação rodou neste turno, então essa ação NÃO foi executada/);
 });
 
 test('Ação inventada: o JEV discorda ("o João enviou ontem") → resposta intacta', function () {

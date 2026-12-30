@@ -6012,6 +6012,8 @@ function registrarNotificacao(d) {
   // FALAR é opt-in: falar=1 na macro, ou app listado em NOTIF_FALAR_APPS.
   var querFalar = (String(d.falar || '') === '1' || d.falar === true) ||
                   (_notifNaLista(_notifListaProp('NOTIF_FALAR_APPS'), app, pacote) === true);
+  // Controle do player ("Atos 26 | Carregando áudio…", "Pausado") não é mensagem: em 28/12 foi lido em voz alta por cima da própria leitura da Bíblia.
+  if (/^\s*(carregando( [áa]udio)?|pausado|em pausa|reproduzindo|tocando)\s*(…|\.{1,3})?\s*$/i.test(texto)) querFalar = false;
   // Arma a cobrança de ponto na primeira notificação que vier do app de ponto.
   try {
     var _ap = String(p.getProperty('PONTO_APP') || 'sisponto').toLowerCase();
@@ -7120,6 +7122,8 @@ var _FIN_PALAVRAS_RE = /(swile|suav|suail|swaile|su[ai]le|saldo|vale|voucher|mob
 
 function _interpretarFinanceiro(msg) {
   var s = String(msg || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  // Pedido de REGISTRO não é pergunta de extrato (29/12: "Registre no meu controle financeiro… dos meus gastos" respondeu o extrato do Swile).
+  if (/^\s*(por favor,?\s+)?(registr|lanc|anot)\w*\b/.test(s) && !/\d/.test(s) && !/\bsaldo\b/.test(s)) return null;
   // "suav", "suail", "swaile": o reconhecimento de voz erra o nome da marca com frequência —
   // por isso ele prefere dizer "cartão alimentação", que também entra aqui.
   var marca = _FIN_PALAVRAS_RE.test(s);
@@ -8313,7 +8317,7 @@ function _autodiagVerificar() {
     evs.forEach(function (x) {
       var d = x.dados || {}; var t = d.ts ? new Date(d.ts).getTime() : 0;
       if (t < corte24) return;
-      if (d.ok === false) erros++;
+      if (d.ok === false && d.tool !== 'proativo:bloqueado') erros++;   // aviso segurado pela governança é regra funcionando, não falha (25/12)
       if (String(d.tool || '').indexOf('alertaVoz:') === 0 && Number(d.ms) > 0) falas.push(Number(d.ms));
     });
     if (erros > 0) achados.push({ chave: 'eventos_erro', severidade: 'alta',
@@ -10602,7 +10606,7 @@ function _saudeMontar(ins) {
     else if (agora - ini.t > 8 * 60000) { briefing.semTerminar = true; alertas.push('Um briefing começou ' + _haMin(ini.t, agora) + ' e não terminou (a execução pode ter morrido no teto de 6 min)'); }
   }
   var d24 = agora - 24 * 3600e3, erros = {}, nErros = 0;
-  ev.filter(function (e) { return e.t >= d24 && !e.ok; }).forEach(function (e) { nErros++; erros[e.tool] = (erros[e.tool] || 0) + 1; });
+  ev.filter(function (e) { return e.t >= d24 && !e.ok && e.tool !== 'proativo:bloqueado'; }).forEach(function (e) { nErros++; erros[e.tool] = (erros[e.tool] || 0) + 1; });
   var topErros = Object.keys(erros).map(function (k) { return { tool: k, n: erros[k] }; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 4);
   if (nErros > 5) alertas.push(nErros + ' eventos com falha nas últimas 24 h');
   if (ins.capGoogle) alertas.unshift('O Google RECUSOU a chave paga: o teto de gasto do projeto no AI Studio estourou' + (ins.capGoogle.desde ? ' (desde ' + _haMin(ins.capGoogle.desde, agora) + ')' : '') + '. O Jarvis está usando as chaves gratuitas; voz premium, File Search e o que só aceita a chave paga ficam parados. Ajuste em ai.studio/spend.');

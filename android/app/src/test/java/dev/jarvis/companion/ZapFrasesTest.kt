@@ -2,6 +2,7 @@ package dev.jarvis.companion
 
 import dev.jarvis.companion.ZapFrases.Pedido
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,6 +29,13 @@ class ZapFrasesTest {
         assertEquals(true, e("responde o João Pedro e diga que vamos resolver")?.explicito)
         assertEquals(false, e("responde a pergunta que eu fiz")?.explicito)
         assertEquals("Ana e Bia", e("responde a Ana e Bia que já vou")?.nome)
+    }
+
+    @Test fun oQueAlguemFalou() {
+        assertEquals(Pedido.Resumir("tia Ana", true), r("o que a tia Ana falou no WhatsApp"))
+        assertEquals(Pedido.Resumir("tia Ana", true), r("vejo que a tia Ana falou no WhatsApp dela"))
+        assertEquals(Pedido.Resumir("Maria", false), r("o que a Maria disse?"))
+        assertNull(ZapFrases.interpretar("o que você disse"))
     }
 
     @Test fun resumirEQuem() {

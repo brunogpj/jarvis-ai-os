@@ -1058,6 +1058,41 @@ var Financas = (function () {
     }
   };
 
+  /* COMPROVANTE ANEXADO (29/12). Ele mandou o PDF de um Pix, o agente leu e perguntou "deseja registrar?"; "Registre essa recarga como transporte na
+   * caderneta" não tem valor, então a cadeia não reconheceu e o modelo inventou o registro. Agora a leitura do anexo fica guardada 30 min e esse
+   * pedido vira a proposta de sempre: o código repete valor, lugar e data, e só o "sim" grava. */
+  function lembrarComprovante(texto) {
+    try {
+      var t = String(texto || '').replace(/[*_]/g, ''), n = _norm(t);
+      if (!/comprovante|recibo|\bpix\b|pagamento|cupom|nota fiscal/.test(n)) return false;
+      var c = lerComprovante('Comprovante ' + t);
+      if (!c || c.erro) return false;
+      var f = t.match(/(?:favorecido|recebedor|estabelecimento|destinat[aá]rio|loja|benefici[aá]rio)\s*:\s*([^\n(]+)/i);
+      if (f) c.descricao = f[1].trim().slice(0, 50).trim();
+      c.dia = _dataGasto(c.dias); delete c.dias;   // guarda a data, não "há N dias": o pedido pode vir depois da meia-noite
+      _cachePut('fin_comprovante', c, 1800);
+      return true;
+    } catch (e) { return false; }
+  }
+  ACOES.comprovanteLido = {
+    propor: function (msg) {
+      var s = _norm(msg);
+      if (!/^(por favor |pode )?(registr|lanc|anot|coloc|adicion)\w*\b/.test(s) || /\d/.test(s) || /\b(wiki|tarefas?|agenda|lembretes?|notas|ponto|quilometr\w*)\b/.test(s)) return null;
+      var daCaderneta = /\b(caderneta|controle financeiro|meus gastos|minhas financas)\b/.test(s);
+      if (!daCaderneta && !/\b(ess[ea]|est[ea]|o|a) (gasto|compra|recarga|despesa|pagamento|comprovante|pix|passagem)\b/.test(s)) return null;
+      var c = _cacheGet('fin_comprovante');
+      if (!c) return daCaderneta ? { resp: 'Para registrar na caderneta eu preciso do valor, do lugar e de como você pagou. Diga, por exemplo: gastei 80 reais em passagem no pix.' } : null;
+      var mc = s.match(new RegExp('\\b(?:como|em|na categoria|categoria)\\s+(' + _CAT_ALT + ')\\b'));
+      var hoje = _dataGasto(0), dias = Math.round((Date.UTC(+hoje.slice(0, 4), +hoje.slice(5, 7) - 1, +hoje.slice(8, 10)) - Date.UTC(+c.dia.slice(0, 4), +c.dia.slice(5, 7) - 1, +c.dia.slice(8, 10))) / 86400000);
+      var p = { tipo: 'gasto', valor: c.valor, meio: c.meio, rotulo: c.rotulo, carteira: null, descricao: c.descricao, categoria: mc ? _CAT_NOMES[mc[1]] : categoriaDe(c.descricao),
+                dias: dias, origem: c.origem, id: Utilities.getUuid().replace(/-/g, '').slice(0, 12) };
+      var quando = dias === 0 ? 'hoje' : (dias === 1 ? 'ontem' : 'em ' + c.dia.slice(8, 10) + '/' + c.dia.slice(5, 7));
+      var base = _brl(p.valor) + (p.descricao ? ' em ' + p.descricao : '');
+      if (!c.meio) { p.aguarda = 'meio'; return { pend: p, resp: 'Comprovante de ' + base + ', ' + quando + '. Foi no débito, no crédito ou no pix?' }; }
+      return { pend: p, resp: 'Do comprovante que você mandou: confirma o gasto de ' + base + ', ' + p.rotulo + ', categoria ' + p.categoria + ', ' + quando + '? Diga sim ou não.' };
+    }
+  };
+
   ACOES.gasto = {
     propor: function (msg) {
       var g = interpretarGasto(msg);
@@ -1976,7 +2011,7 @@ var Financas = (function () {
     }
   };
 
-  var ORDEM_ACOES = ['recarga', 'cotas', 'provento', 'receber', 'comprovante', 'gasto', 'receita', 'pagar', 'fecharMes', 'aporte', 'aplicar', 'saldoInvest', 'consultor', 'meta', 'reclassificar', 'ensinarCategoria'];
+  var ORDEM_ACOES = ['comprovanteLido', 'recarga', 'cotas', 'provento', 'receber', 'comprovante', 'gasto', 'receita', 'pagar', 'fecharMes', 'aporte', 'aplicar', 'saldoInvest', 'consultor', 'meta', 'reclassificar', 'ensinarCategoria'];
 
   var _SIM = /^(sim|isso|isso mesmo|confirmo|confirma|confirmado|pode|pode registrar|pode confirmar|pode gravar|esta certo|ta certo|certo|correto|exato|positivo|com certeza|claro)\b/;
   var _NAO = /^(nao|negativo|cancela|cancelar|cancelado|deixa|deixa pra la|esquece|errado|nao precisa|para|pare)\b/;
@@ -2122,7 +2157,7 @@ var Financas = (function () {
   return { lancamentos: lancamentos, proporConciliacao: proporConciliacao, painel: painel, configurado: configurado, resumo: resumo, falar: falar, interpretar: interpretar, responder: responder, AJUDA: AJUDA,
            avisos: avisos, verificarAvisos: verificarAvisos,
            registrarGastoSwile: registrarGastoSwile, desfazerGastoSwile: desfazerGastoSwile, falarSaldoSwile: falarSaldoSwile,
-           interpretarRecarga: interpretarRecarga, conversar: conversar, registrarRecarga: registrarRecarga, desfazerRecarga: desfazerRecarga,
+           interpretarRecarga: interpretarRecarga, lembrarComprovante: lembrarComprovante, conversar: conversar, registrarRecarga: registrarRecarga, desfazerRecarga: desfazerRecarga,
            interpretarGasto: interpretarGasto, categoriaDe: categoriaDe, registrarGasto: registrarGasto, desfazerGasto: desfazerGasto, guardarDesfazer: guardarDesfazer,
            _postBruto: _post, ehDoDono: ehDoDono, proporEntrada: proporEntrada, proporBancoGenerico: proporBancoGenerico, proporPagamentoFatura: proporPagamentoFatura, sugerirCategoria: sugerirCategoria, relatorio: relatorio, interpretarRelatorio: interpretarRelatorio, perguntarCategoria: _perguntarCategoria, registrarReceita: registrarReceita, desfazerReceita: desfazerReceita, remetenteAutomatico: remetenteAutomatico, nomeCurto: nomeCurto };
 })();

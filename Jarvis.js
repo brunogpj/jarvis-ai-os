@@ -3666,12 +3666,30 @@ var Jarvis = (function () {
    * têm verbo de ação feita na 1ª pessoa E em turno SEM nenhuma ferramenta bem-sucedida. Aí o JEV decide se a resposta AFIRMA mesmo
    * uma ação executada agora (e não "posso enviar", "o João enviou", "para agendar, faça…"). Confirmado → nota na resposta. */
   var _RE_ACAO_FEITA = /\b(enviei|mandei|agendei|marquei|criei|registrei|anotei|salvei|apaguei|exclu[ií]|cancelei|adicionei|coloquei|configurei|ativei|desativei|postei|abri|liguei|desliguei|conclu[ií]|atualizei|alterei|respondi|encaminhei|arquivei|paguei|gravei|defini|programei|lancei)\b|\b(foi|j[áa] foi|est[áa]) (enviad|agendad|criad|registrad|salv|apagad|exclu[ií]d|cancelad|marcad|adicionad)\w*/i;
+  /* REGISTRO FINANCEIRO INVENTADO (29/12). "Mas não foi gasto do Swile. Foi gasto do mercado pago" → "Registrado como gasto de transporte no valor
+   * de R$ 80,00", sem gravar nada. Passou porque as buscas do turno deram certo (qualquer ferramenta ok calava a trava) e porque a frase começa
+   * com "Registrado", não "registrei". O modelo NÃO tem ferramenta que grave na caderneta: a afirmação é falsa por construção. PURA. */
+  function registroFinanceiroFalso(resp, trace) {
+    if ((trace || []).some(function (t) { return t && t.ok && !ehSoLeitura(t.tool); })) return false;   // gravou em outro lugar (wiki, tarefa…)
+    return String(resp || '').replace(/[*_]/g, '').split(/(?<=[.!?])\s+|\n+/).some(function (f) {
+      if (/\?\s*$/.test(f) || /\b(n[ãa]o|posso|quer que|se quiser|se preferir|caso queira)\b[^.]*(registr|anot|lan[çc]|adicion|salv|grav)/i.test(f)) return false;
+      return /(R\$|\b(gastos?|despesas?|caderneta|receitas?)\b)/i.test(f) &&
+        (/\b(registrei|anotei|lancei|adicionei|salvei|gravei)\b/i.test(f) ||
+         /^\s*((pronto|certo|entendido|feito|ok|beleza)[^a-zà-ÿ]+(bruno[^a-zà-ÿ]+)?)?(registrad|anotad|lan[çc]ad|adicionad|gravad|salv)[oa]\b/i.test(f));
+    });
+  }
+
   function _hookAcaoSemFonte(resp, ctx) {
     try {
       var s = String(resp || '');
+      if (registroFinanceiroFalso(s, _ultimoTrace)) {
+        try { _registrarEvento({ tool: 'hook:registro_falso', ok: true, ms: 0, resumo: 'resposta dizia ter registrado na caderneta sem gravar',
+          userEmail: ctx && ctx.userEmail, interativo: ctx && ctx.interativo, turnId: ctx && ctx.turnId }); } catch (eR) {}
+        return 'Não registrei nada na caderneta. Diga o gasto com o valor, o lugar e como pagou, por exemplo: gastei 80 reais em passagem no pix. Eu repito e só gravo com o seu sim.';
+      }
       if (s.length < 8 || s.length > 900 || !_RE_ACAO_FEITA.test(s)) return s;
       if (String(_prop('ACAO_JEV') || 'sim').toLowerCase() === 'nao') return s;
-      if ((_ultimoTrace || []).some(function (t) { return t && t.ok; })) return s;   // alguma ferramenta funcionou: não julgo
+      if ((_ultimoTrace || []).some(function (t) { return t && t.ok && !ehSoLeitura(t.tool); })) return s;   // alguma AÇÃO funcionou: não julgo (consulta não conta, 29/12)
       if (typeof TypeSafe === 'undefined' || !TypeSafe.temChave()) return s;
       var r = TypeSafe.noul(
         { resposta_do_assistente: s },
@@ -3686,7 +3704,7 @@ var Jarvis = (function () {
       if (!r.ok || r.prob < 0.85) return s;
       try { _registrarEvento({ tool: 'hook:acao_sem_fonte', ok: true, ms: r.ms || 0, resumo: 'JEV ' + r.prob.toFixed(2) + ' · ' + s.slice(0, 120),
         userEmail: ctx && ctx.userEmail, interativo: ctx && ctx.interativo, turnId: ctx && ctx.turnId }); } catch (eH) {}
-      return s + '\n\n⚠️ Atenção: nenhuma ferramenta rodou neste turno, então essa ação NÃO foi executada de verdade. Peça de novo se quiser que eu faça.';
+      return s + '\n\n⚠️ Atenção: nenhuma ferramenta de ação rodou neste turno, então essa ação NÃO foi executada de verdade. Peça de novo se quiser que eu faça.';
     } catch (e) { return resp; }
   }
 
@@ -4023,7 +4041,7 @@ var Jarvis = (function () {
     return _execTool(nome, args || {}, email, true, false);
   }
 
-  return { ask: ask, ehSoLeitura: ehSoLeitura, liveDeclaracoes: _liveDeclaracoes, liveExecutar: _liveExecutar, _isOwner: _isOwner, _toolsPermitidas: _toolsPermitidas, ultimoGate: function () { return _ultimoGate; }, julgarInjecao: julgarInjecao, _hookAcaoSemFonte: _hookAcaoSemFonte, _hookInjecaoJev: _hookInjecaoJev, _vigiarConteudoExterno: _vigiarConteudoExterno, _agendaSemFonte: agendaSemFonte, registrarEvento: _registrarEvento, lerPrefs: _lerPrefs, prepararVozCelular: _falarNoCelular, controlarDispositivo: _controlarDispositivo, capturarConhecimento: _capturarConhecimento, buscarConhecimento: _buscarConhecimento, gerarPodcastWiki: _gerarPodcastWiki, ultimoTrace: function () { return (_ultimoTrace || []).slice(); } };
+  return { ask: ask, ehSoLeitura: ehSoLeitura, liveDeclaracoes: _liveDeclaracoes, liveExecutar: _liveExecutar, _isOwner: _isOwner, _toolsPermitidas: _toolsPermitidas, ultimoGate: function () { return _ultimoGate; }, julgarInjecao: julgarInjecao, _hookAcaoSemFonte: _hookAcaoSemFonte, _registroFinanceiroFalso: registroFinanceiroFalso, _hookInjecaoJev: _hookInjecaoJev, _vigiarConteudoExterno: _vigiarConteudoExterno, _agendaSemFonte: agendaSemFonte, registrarEvento: _registrarEvento, lerPrefs: _lerPrefs, prepararVozCelular: _falarNoCelular, controlarDispositivo: _controlarDispositivo, capturarConhecimento: _capturarConhecimento, buscarConhecimento: _buscarConhecimento, gerarPodcastWiki: _gerarPodcastWiki, ultimoTrace: function () { return (_ultimoTrace || []).slice(); } };
 })();
 
 /**

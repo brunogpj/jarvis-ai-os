@@ -500,7 +500,35 @@ var AlertasVoz = (function () {
     try { return PropertiesService.getScriptProperties().getProperty('TURNO_TRABALHO_ATUAL') || null; } catch (e) { return null; }
   }
 
-  return { criar: criar, repetirBriefing: repetirBriefing, listar: listar, editar: editar, testar: testar, cancelar: cancelar, tick: tick,
+  /* GATILHOS PARADOS (28/12, 19h02–21h32): o Google não executou nenhum gatilho por 2h30, o briefing das 21h e dois avisos passaram da tolerância e
+   * nada ficou registrado; o autodiagnóstico do dia seguinte disse "tudo em ordem". Quem percebe é o primeiro tique depois do buraco. */
+  /** Horários (rótulos) dos alertas que caíram entre os dois instantes e não saíram. PURA salvo a leitura da lista. */
+  function perdidosEntre(deMs, ateMs) {
+    var fora = [], arr = _ler();
+    [ateMs - 86400000, ateMs].forEach(function (ref) {
+      var d = new Date(ref), dia = Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), dow = Number(Utilities.formatDate(d, TZ, 'u')) % 7;
+      var tol = Number(PropertiesService.getScriptProperties().getProperty('ALERTA_TOLERANCIA_MIN') || 10) * 60000;
+      arr.forEach(function (a) {
+        if (a.ativo === false || (a.data && a.data !== dia) || (a.dias && a.dias.length && a.dias.indexOf(dow) === -1)) return;
+        var hhmm = _hhmm(Number(a.hora), Number(a.minuto || 0)), t = new Date(dia + 'T' + hhmm + ':00-03:00').getTime();
+        if (!(t > deMs && t + tol < ateMs) || a.ult === dia + 'T' + a.hora + ':' + (a.minuto || 0)) return;
+        fora.push({ t: t, rotulo: hhmm + ' ' + (String(a.tag || '').indexOf('briefing') === 0 ? 'briefing' : (a.tag === 'ponto' ? 'lembrete de ponto' : '"' + String(a.texto || '').slice(0, 50) + '"')) });
+      });
+    });
+    return fora.sort(function (x, y) { return x.t - y.t; }).map(function (x) { return x.rotulo; });
+  }
+  /** Chamado antes do batimento. Buraco de 15 min ou mais: deixa evento e, se algo se perdeu, notifica (sem falar). */
+  function verificarLacuna(ultimoMs, agoraMs) {
+    var min = Math.round((agoraMs - ultimoMs) / 60000);
+    if (!(ultimoMs > 0) || min < 15) return null;
+    var f = function (ms) { return Utilities.formatDate(new Date(ms), TZ, 'HH:mm'); }, perd = perdidosEntre(ultimoMs, agoraMs);
+    var txt = 'Fiquei sem executar das ' + f(ultimoMs) + ' às ' + f(agoraMs) + ' (' + min + ' min).' + (perd.length ? ' Não saíram: ' + perd.slice(0, 6).join('; ') + '.' : '');
+    try { Jarvis.registrarEvento({ tool: 'gatilhos:lacuna', ok: false, ms: 0, resumo: txt }); } catch (e) {}
+    if (perd.length) { try { _avisarDono({ titulo: 'Jarvis ficou parado', texto: txt, origem: 'lacuna' }); } catch (e) {} }
+    return { min: min, perdidos: perd };
+  }
+
+  return { verificarLacuna: verificarLacuna, perdidosEntre: perdidosEntre, criar: criar, repetirBriefing: repetirBriefing, listar: listar, editar: editar, testar: testar, cancelar: cancelar, tick: tick,
            reposicionarBriefing: reposicionarBriefing,
            definirTurno: definirTurno, interpretarTurno: interpretarTurno, turnoAtual: turnoAtual };
 })();
@@ -508,7 +536,9 @@ var AlertasVoz = (function () {
 /** Handler do gatilho temporal de 1 min (alertas de voz no celular). NÃO renomear. */
 function tickAlertasVoz() {
   var _t0 = Date.now(), _err = null;   // diário de gatilhos (Heartbeat.medir): tempo gasto da cota diária
+  var _hbAnt = 0; try { _hbAnt = Number(PropertiesService.getScriptProperties().getProperty('HB_alertasVoz') || 0); } catch (e) {}
   try { if (typeof Heartbeat !== 'undefined') Heartbeat.bater('alertasVoz'); } catch (e) {}
+  try { AlertasVoz.verificarLacuna(_hbAnt, _t0); } catch (e) { Logger.log('[tickAlertasVoz] lacuna: ' + e.message); }
   try { AlertasVoz.tick(); } catch (e) { _err = e.message; Logger.log('[tickAlertasVoz] ' + e.message); }
   // Rede de segurança da fila de notificações (Code.js): o que o loopback não processou em 20 s.
   try { if (typeof _notifProcessarPendentes === 'function') _notifProcessarPendentes(); } catch (e) { _err = _err || ('notif: ' + e.message); Logger.log('[tickAlertasVoz] notif: ' + e.message); }

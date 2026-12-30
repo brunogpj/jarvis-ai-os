@@ -28,6 +28,8 @@ object ZapFrases {
     private val E_DIGA = listOf("diga", "diz", "fala", "fale", "avisa", "avise").flatMap { listOf(" e $it que ", " e $it: ", " e $it ") }
     private val MARCAS = E_DIGA + listOf(" dizendo que ", " falando que ", " avisando que ", " dizendo ", " que ", ": ", ", ")
     private val RESUMIR = Regex("^(jarvis[, ]+)?(por favor[, ]+)?(resume|resuma|resumir|le|leia|ler|mostra|mostre|o que (falaram|disseram|rolou|mandaram)|o que (a |o )?(tem|ha) de novo)( para mim| pra mim)?( (a|o|as|os))?( (conversa|conversas|grupo|mensagem|mensagens|ultimas mensagens|whatsapp|whats|zap))?( (do|no|pelo) (whatsapp|whats|zap))? ?(com a|com o|com|da|do|de|na|no|a|o) (grupo )?(da |do |de )?")
+    // "o que a tia Ana falou no WhatsApp" (24/12: seguia ao servidor, que respondia "o WhatsApp está desligado")
+    private val FALOU = Regex("^(jarvis[, ]+)?(por favor[, ]+)?((ve|veja|vejo|me diz|me fala|diga|fala) )?(o )?que (a |o )?(.+?) (falou|disse|mandou|escreveu|respondeu)( para mim| pra mim| comigo)?( (no|pelo) (whatsapp|whats|zap)( dela| dele)?)?$")
     private val QUEM = Regex("(quem (me )?(mandou|enviou|escreveu|chamou)|tenho (alguma )?(mensagem|mensagens)|(tem|chegou|chegaram) (alguma )?(mensagem|mensagens)|(quais|le|leia|mostra|mostre|resume|resuma) (sao )?(as |minhas |as minhas |as ultimas )?mensagens( novas)?( (do|no) (whatsapp|whats|zap))?$)")
     private val CITA = Regex("(whatsapp|whats|\\bzap\\b)")
 
@@ -53,6 +55,10 @@ object ZapFrases {
         }
         if (QUEM.containsMatchIn(p) && (citaZap(p) || p.contains("mensage"))) {
             if (!Regex("mensage(m|ns) (da|do|de) (?!whats|zap)").containsMatchIn(p)) return Pedido.Quem
+        }
+        FALOU.find(p)?.let { m ->
+            val nome = limparNome(f.substring(m.groups[7]!!.range))
+            if (nome.isNotBlank() && palavras(nome).size <= 6 && plano(nome) !in setOf("voce", "eu", "ele", "ela", "jarvis")) return Pedido.Resumir(nome, citaZap(p))
         }
         RESUMIR.find(p)?.let { m ->
             val nome = limparNome(f.substring(m.range.last + 1))

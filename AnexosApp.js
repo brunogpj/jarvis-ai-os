@@ -123,6 +123,7 @@ var AnexosApp = (function () {
           _persistirTurno(uid, h.conversaId, msg || '(anexo)', v.anexos[0], { miniaturas: _miniaturasValidas(v.anexos), resposta: financeira ? '[conferência da caderneta por imagem]' : resp });
         } catch (eP) {}
       }
+      if (!doZap && !financeira && !soLer) { try { Financas.lembrarComprovante(msg + '\n' + resp); } catch (eL) {} }
       if (doZap) resp = ZapApp.empacotar(doZap, corpo.cartoes === true);
       if (rid) { try { cache.put(rid, resp, 600); } catch (eK) { cache.remove(rid); } }
       _evento(true, Date.now() - t0, v.anexos.length + ' anexo(s) [' + tipos + '] · ' + resp.length + ' car.' + (corpo.economico === true ? ' · econômico' : '') + (soLer ? ' · só leitura' : ''));

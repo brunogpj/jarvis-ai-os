@@ -64,7 +64,7 @@ fun DocumentoTela(estado: EstadoApp) {
     var fotoUri by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun limpar() { lido = null; comprovante = null; aviso = null }
-    fun mostrar(l: Codigos.Lido) { limpar(); lido = l; toque.performHapticFeedback(HapticFeedbackType.LongPress); Config.evento(ctx, "documento: lido ${l.javaClass.simpleName}") }
+    fun mostrar(l: Codigos.Lido) { limpar(); lido = l; toque.performHapticFeedback(HapticFeedbackType.LongPress); Config.evento(ctx, "documento: lido ${l.javaClass.simpleName}" + if (l is Codigos.Outro) " · ${l.texto.length} caracteres, ${l.texto.count { it.isDigit() }} dígitos" else "") }
     fun falhou(t: String) { ocupado = null; aviso = t }
 
     fun lerComprovante(texto: String) {

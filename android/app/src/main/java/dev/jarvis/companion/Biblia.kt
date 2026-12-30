@@ -37,13 +37,7 @@ object Biblia {
         } catch (_: Exception) { arq.delete(); null }
     }
 
-    /** Pedaços que cabem na voz do celular (limite de 4000 caracteres por fala), sem partir versículo. */
-    fun paraOuvir(titulo: String, versos: List<Pair<Int, String>>, max: Int = 3400): List<String> {
-        val out = ArrayList<String>(); var b = StringBuilder(titulo).append(". ")
-        versos.forEach { (_, t) -> if (b.length + t.length > max && b.isNotEmpty()) { out += b.toString().trim(); b = StringBuilder() }; b.append(t).append(' ') }
-        if (b.isNotBlank()) out += b.toString().trim()
-        return out
-    }
+    fun paraOuvir(titulo: String, versos: List<Pair<Int, String>>): String = "$titulo. " + versos.joinToString(" ") { it.second }
 }
 
 /** GET simples de texto público, sem token nem dado do dono. */

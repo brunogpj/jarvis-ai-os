@@ -16,9 +16,11 @@ object Codigos {
         val t = bruto.trim()
         if (t.startsWith("000201") && t.contains("br.gov.bcb.pix", true)) return pix(t)
         if (Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(t)) {
-            val ch = Regex("""(?:chNFe|chCTe|chMDFe|chBPe|p)=(\d{44})""").find(t)?.groupValues?.get(1)
+            val ch = Regex("""(?:chNFe|chCTe|chMDFe|chBPe|p)=(\d{6}[0-9A-Z]{12}\d{26})""").find(t)?.groupValues?.get(1)
             return ch?.let { fiscal(it, t) } ?: Link(t)
         }
+        val semEspaco = t.replace(" ", "")
+        if (Regex("""^\d{6}[0-9A-Z]{12}\d{26}$""").matches(semEspaco)) fiscal(semEspaco, null)?.let { return it }
         if (Regex("""^[\d\s.\-]+$""").matches(t)) {
             val d = t.filter { it.isDigit() }
             if (d.length == 44) { fiscal(d, null)?.let { return it }; boleto(d, hoje)?.let { return it } }
@@ -43,7 +45,7 @@ object Codigos {
         if (mes.toInt() !in 1..12 || dvFiscal(c.take(43)) != c[43].digitToInt()) return null
         return Fiscal(c, tipo, uf, "$mes/20${c.substring(2, 4)}", c.substring(6, 20), c.substring(22, 25).toInt(), c.substring(25, 34).toInt(), link)
     }
-    private fun somaMod11(d: String): Int { var peso = 2; var s = 0; for (ch in d.reversed()) { s += ch.digitToInt() * peso; peso = if (peso == 9) 2 else peso + 1 }; return s }
+    private fun somaMod11(d: String): Int { var peso = 2; var s = 0; for (ch in d.reversed()) { s += (ch.code - 48) * peso; peso = if (peso == 9) 2 else peso + 1 }; return s }
     fun dvFiscal(d43: String): Int { val r = 11 - somaMod11(d43) % 11; return if (r >= 10) 0 else r }
     fun cnpj(c: String): String = "${c.substring(0, 2)}.${c.substring(2, 5)}.${c.substring(5, 8)}/${c.substring(8, 12)}-${c.substring(12, 14)}"
 

@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jarvis.companion.Biblia
 import dev.jarvis.companion.Gostos
-import dev.jarvis.companion.UltimaFala
+import dev.jarvis.companion.Leitura
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -116,7 +116,6 @@ fun BibliaTela() {
     var vez by remember { mutableIntStateOf(0) }
     var escolhendo by remember { mutableIntStateOf(0) }     // 0 fechado, 1 livro, 2 capítulo
     var livroNovo by remember { mutableIntStateOf(0) }
-    var parte by remember(pos) { mutableIntStateOf(0) }
     val (l, c) = pos; val livro = Biblia.livros[l]; val titulo = livro.nome + " " + c
     val lista = rememberLazyListState()
     LaunchedEffect(pos, vez) {
@@ -131,8 +130,7 @@ fun BibliaTela() {
             Text(titulo, style = MaterialTheme.typography.headlineMedium, color = Paleta.Texto)
             Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BotaoFino("Trocar") { escolhendo = 1 }
-                versos?.let { v -> val ps = remember(v) { Biblia.paraOuvir(titulo, v) }
-                    BotaoFino(if (parte == 0) "Ouvir" else if (parte < ps.size) "Ouvir a continuação" else "Ouvir de novo") { if (parte >= ps.size) parte = 0; UltimaFala.repetir(ctx, ps[parte]); parte++ } }
+                versos?.let { v -> BotaoFino(if (Leitura.andando) "Parar" else "Ouvir") { if (Leitura.andando) Leitura.parar() else Leitura.ler(ctx, Biblia.paraOuvir(titulo, v)) } }
             }
             if (falhou) BotaoFino("Preciso da internet para baixar este capítulo. Tentar de novo") { vez++ }
             else if (versos == null) CircularProgressIndicator(Modifier.padding(top = 16.dp).size(22.dp), color = Paleta.Destaque, strokeWidth = 2.dp)

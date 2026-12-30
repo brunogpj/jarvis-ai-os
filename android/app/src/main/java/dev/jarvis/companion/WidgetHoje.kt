@@ -25,6 +25,13 @@ class WidgetHoje : AppWidgetProvider() {
 
     companion object {
         fun ids(ctx: Context): IntArray = AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, WidgetHoje::class.java))
+        /** Pede ao Android para colocar o widget; o dono confirma na janela do sistema. */
+        fun fixar(ctx: Context) {
+            val m = AppWidgetManager.getInstance(ctx)
+            val ok = try { m.isRequestPinAppWidgetSupported && m.requestPinAppWidget(ComponentName(ctx, WidgetHoje::class.java), null, null) } catch (e: Exception) { false }
+            Config.evento(ctx, "widget: pedido para fixar " + if (ok) "aberto" else "recusado")
+            if (!ok) android.widget.Toast.makeText(ctx, "O celular não deixou. Segure a tela inicial, Widgets, Jarvis, Hoje.", android.widget.Toast.LENGTH_LONG).show()
+        }
         fun atualizar(ctx: Context) { try { val i = ids(ctx); if (i.isNotEmpty()) desenhar(ctx, AppWidgetManager.getInstance(ctx), i) } catch (e: Exception) { Config.evento(ctx, "widget: falhou (${e.javaClass.simpleName})") } }
 
         private fun desenhar(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {

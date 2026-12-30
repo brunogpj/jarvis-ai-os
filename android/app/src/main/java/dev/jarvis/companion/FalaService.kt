@@ -1,5 +1,7 @@
 package dev.jarvis.companion
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -61,8 +63,10 @@ class FalaService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        iniciarEmPrimeiroPlano()
+        iniciarEmPrimeiroPlano(intent?.getBooleanExtra("leitura", false) == true)
         val i = intent ?: run { stopSelf(); return START_NOT_STICKY }
+        if (i.getBooleanExtra("parar", false)) { Leitura.parar(); if (pendentes.get() == 0) stopSelf(); return START_NOT_STICKY }
+        if (!i.getBooleanExtra("leitura", false)) Leitura.parar()      // um lembrete ou uma resposta não pode esperar um capítulo inteiro acabar
         pendentes.incrementAndGet()
         fila.execute {
             try { tocar(i) }
@@ -72,12 +76,14 @@ class FalaService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun iniciarEmPrimeiroPlano() {
+    private fun iniciarEmPrimeiroPlano(leitura: Boolean) {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel("fala", "Fala do Jarvis", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, "fala")
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
             .setContentTitle("Jarvis falando")
+            .apply { if (leitura) addAction(Notification.Action.Builder(null, "Parar leitura", android.app.PendingIntent.getService(this@FalaService, 43, Intent(this@FalaService, FalaService::class.java).putExtra("parar", true),
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)).build()) }
             .build()
         if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         else startForeground(1, n)
@@ -91,6 +97,7 @@ class FalaService : Service() {
     /** Ouvir de novo (0.13.0): toca o áudio guardado da última fala; sem áudio, fala o texto guardado (ou o `texto` pedido) pela voz do celular. */
     private fun repetir(i: Intent) {
         val pedido = i.getStringExtra("texto") ?: ""
+        if (i.getBooleanExtra("leitura", false)) { ler(pedido, i.getLongExtra("vez", 0)); return }
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val alarmeAntes = am.getStreamVolume(AudioManager.STREAM_ALARM)
         FalaEstado.fase = FalaEstado.FALANDO
@@ -240,7 +247,18 @@ class FalaService : Service() {
     // Feminina (23/12): acompanha a "Zephyr" da nuvem; a mesma frase levou 12,9 s aqui e 10 s lá, daí o ritmo 1.22.
     private fun ajustarVoz(t: TextToSpeech) = ajustarVozCelular(this, t)
 
-    private fun falarComTts(texto: String) {
+    /** Leitura longa (capítulo da Bíblia, 0.25.1): vai até o fim, com Parar. Antes a fala era cortada em 2 minutos. */
+    private fun ler(texto: String, vez: Long) {
+        if (vez != Leitura.vez) return                     // pediram para parar antes de ela começar
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val alarmeAntes = am.getStreamVolume(AudioManager.STREAM_ALARM)
+        try { igualarVolumeDoAlarme(am); Config.evento(this, "leitura: ${texto.length} caracteres"); falarComTts(texto, vez); Config.evento(this, if (vez == Leitura.vez) "leitura: até o fim" else "leitura: parada") }
+        catch (e: Exception) { Config.evento(this, "leitura falhou: ${e.message}") }
+        finally { Leitura.acabou(vez); try { am.setStreamVolume(AudioManager.STREAM_ALARM, alarmeAntes, 0) } catch (e: Exception) { } }
+    }
+
+    private fun falarComTts(texto: String, vez: Long = 0) {
+        val partes = Leitura.partes(texto)
         val pronto = CountDownLatch(1)
         val fim = CountDownLatch(1)
         var erro: String? = null
@@ -258,11 +276,16 @@ class FalaService : Service() {
             t.setAudioAttributes(atributos)
             t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(u: String?) {}
-                override fun onDone(u: String?) { fim.countDown() }
+                override fun onDone(u: String?) { if (u == "fim") fim.countDown() }
                 @Deprecated("API antiga") override fun onError(u: String?) { erro = "erro no TTS"; fim.countDown() }
             })
-            t.speak(texto, TextToSpeech.QUEUE_FLUSH, null, "fala")
-            if (!fim.await(120, TimeUnit.SECONDS)) erro = "tempo esgotado falando"
+            partes.forEachIndexed { k, p -> t.speak(p, if (k == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, if (k == partes.lastIndex) "fim" else "p$k") }
+            // o prazo acompanha o tamanho: a voz lenta faz perto de 10 caracteres por segundo
+            val limite = System.currentTimeMillis() + maxOf(120L, 60L + texto.length / 7) * 1000
+            while (!fim.await(300, TimeUnit.MILLISECONDS)) {
+                if (vez != 0L && vez != Leitura.vez) { t.stop(); break }
+                if (System.currentTimeMillis() > limite) { erro = "tempo esgotado falando"; break }
+            }
         } finally { try { tts?.shutdown() } catch (e: Exception) { } }
         erro?.let { throw IllegalStateException(it) }
     }
@@ -307,4 +330,28 @@ fun ajustarVozCelular(ctx: Context, t: TextToSpeech) {
     } catch (ex: Exception) { /* fica a voz padrão */ }
     t.setPitch(e.getFloat("pitch", FalaService.pitchPadrao(genero)))
     t.setSpeechRate(e.getFloat("ritmo", FalaService.ritmoPadrao(genero)))
+}
+
+/** Leitura em voz alta que pode ser parada (0.25.1). `vez` identifica a leitura atual: mudou, a que está falando se cala. */
+object Leitura {
+    @Volatile var vez = 0L; private set
+    var andando by androidx.compose.runtime.mutableStateOf(false); private set
+
+    fun ler(ctx: Context, texto: String) {
+        parar(); vez = System.currentTimeMillis(); andando = true
+        androidx.core.content.ContextCompat.startForegroundService(ctx, Intent(ctx, FalaService::class.java).putExtra("id", "r" + vez.toString(36)).putExtra("repetir", true).putExtra("leitura", true).putExtra("vez", vez).putExtra("texto", texto))
+    }
+    fun parar() { if (vez != 0L) { vez = 0L; andando = false } }
+    fun acabou(v: Long) { if (v == vez) { vez = 0L; andando = false } }
+
+    /** O TTS recusa textos acima de 4000 caracteres: corta em fim de frase, sem perder nada. */
+    fun partes(texto: String, max: Int = 1500): List<String> {
+        val out = ArrayList<String>(); var r = texto.trim()
+        while (r.length > max) {
+            val j = r.substring(0, max); var c = j.lastIndexOfAny(charArrayOf('.', '!', '?', ';', '\n')); if (c < max / 3) c = j.lastIndexOf(' '); if (c < 1) c = max - 1
+            out += r.substring(0, c + 1).trim(); r = r.substring(c + 1).trim()
+        }
+        if (r.isNotEmpty() || out.isEmpty()) out += r
+        return out
+    }
 }

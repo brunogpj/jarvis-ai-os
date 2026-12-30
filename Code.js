@@ -4193,7 +4193,7 @@ function doPost(e) {
         } else if (_spot && typeof Jarvis !== 'undefined' && Jarvis.controlarDispositivo) {
           try {
             Jarvis.controlarDispositivo({ acao: 'abrirUrl', url: 'https://open.spotify.com/search/' + encodeURIComponent(_spot) });
-            respVoz = 'Tocando ' + _spot + ' no Spotify.';
+            respVoz = 'Abri a busca de ' + _spot + ' no Spotify. É só dar o play.';   // só abre a busca: dizer "tocando" era falso (29/12)
           } catch (eSp) {
             respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito });
           }

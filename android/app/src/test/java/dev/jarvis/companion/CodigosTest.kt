@@ -18,6 +18,15 @@ class CodigosTest {
         val cte43 = "3126121111111100011157001000012345100000001"
         assertEquals("CT-e", (Codigos.ler(cte43 + Codigos.dvFiscal(cte43)) as Codigos.Fiscal).tipo)
     }
+    @Test fun `chave com CNPJ de letras e aceita e confere o digito`() {
+        val c43 = "31260712ABC34501DE35550010000012341000012345".take(43); val c = c43 + Codigos.dvFiscal(c43)
+        assertEquals("12.ABC.345/01DE-35", Codigos.cnpj((Codigos.ler(c) as Codigos.Fiscal).cnpj))
+        assertTrue(Codigos.ler(c43 + (Codigos.dvFiscal(c43) + 1) % 10) is Codigos.Outro)
+    }
+    @Test fun `leitura longa e dividida sem perder palavra`() {
+        val t = (1..900).joinToString(" ") { "Frase número $it." }; val p = Leitura.partes(t)
+        assertTrue(p.size > 5 && p.all { it.length <= 1500 }); assertEquals(t, p.joinToString(" ")); assertEquals(listOf("oi"), Leitura.partes("oi"))
+    }
     @Test fun `digito errado nao passa`() {
         assertTrue(Codigos.ler(nota.dropLast(1) + "4") is Codigos.Outro)
         assertTrue(Codigos.ler(barras.replaceRange(43, 44, "2"), em2007) is Codigos.Outro)

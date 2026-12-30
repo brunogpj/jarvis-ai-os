@@ -10,6 +10,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +67,10 @@ fun MaisTela(estado: EstadoApp, p: DadosPainel, modifier: Modifier = Modifier) {
         Atalho(Icones.Livro, "Bíblia", Biblia.livros[bl].nome + " $bc" + if (Biblia.comecou(ctx)) ", de onde você parou" else "") { estado.secao = "biblia" }
         Atalho(Icones.Jogo, "Radar de jogos", "Novidades dos seus jogos") { estado.secao = "jogos" }
         Atalho(Icones.Nota, "Músicas", "Três sugestões por dia") { estado.secao = "musicas" }
+        // o widget antigo e o "Hoje" se confundem na lista do sistema: aqui ele entra com um toque
+        var temWidget by remember { mutableStateOf(dev.jarvis.companion.WidgetHoje.ids(ctx).isNotEmpty()) }
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { temWidget = dev.jarvis.companion.WidgetHoje.ids(ctx).isNotEmpty(); onPauseOrDispose { } }
+        if (!temWidget) Atalho(Icones.Hoje, "Widget Hoje", "Colocar o próximo compromisso na tela inicial") { dev.jarvis.companion.WidgetHoje.fixar(ctx) }
         Spacer(Modifier.height(14.dp)); Divisor(); Spacer(Modifier.height(14.dp))
         val nNot = d?.optJSONArray("notificacoes")?.length() ?: 0
         Atalho(Icones.Sino, "Avisos do celular", if (nNot == 0) "Nada por enquanto" else "Os $nNot mais recentes") { estado.secao = "avisos" }

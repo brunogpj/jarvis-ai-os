@@ -122,3 +122,19 @@ test('Caixa de notificações (18/12): lê a coleção financeiro inteira, não 
   assert.ok(pedido >= 500, 'pede a coleção inteira (pediu ' + pedido + ')');
   assert.deepStrictEqual([r.itens[0].classe, r.itens[0].alerta], ['registrada', false]);
 });
+
+test('detalharGastos: 7 dias em ordem com o total de cada um e as maiores categorias; sem o Worker, o painel segue', function () {
+  var s = sb(), p = { hoje: '2026-12-30', gastos: { hoje: 1 } }, pedidas = [];
+  s.UrlFetchApp.fetch = function (url) {
+    pedidas.push(url);
+    var corpo = /lancamentos/.test(url) ? { despesas: [{ data: '2026-12-30', valor: 10.1 }, { data: '2026-12-30', valor: 5.2 }, { data: '2026-12-24', valor: 7 }, { data: '2026-12-01', valor: 99 }] }
+      : Object.assign({}, RESUMO, { gastosMes: { total: 30, porCategoria: { Lazer: { total: 10, n: 1 }, Mercado: { total: 20, n: 2 }, Vazia: { total: 0, n: 0 } } } });
+    return { getResponseCode: function () { return 200; }, getContentText: function () { return JSON.stringify(corpo); } };
+  };
+  s.Financas.detalharGastos(p); p = J(p);
+  assert.deepStrictEqual(p.gastos.dias.map(function (d) { return [d.dia, d.total]; }), [['qui', 7], ['sex', 0], ['sáb', 0], ['dom', 0], ['seg', 0], ['ter', 0], ['qua', 15.3]]);
+  assert.deepStrictEqual(p.gastos.categorias, [{ nome: 'Mercado', total: 20 }, { nome: 'Lazer', total: 10 }]);
+  assert.ok(pedidas.some(function (u) { return /de=2026-12-24&ate=2026-12-30/.test(u); }));
+  s.UrlFetchApp.fetch = function () { throw new Error('sem rede'); };
+  assert.deepStrictEqual(J(s.Financas.detalharGastos({ hoje: '2026-12-30', gastos: { hoje: 1 } }).gastos.hoje), 1);
+});

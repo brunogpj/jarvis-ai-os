@@ -3425,6 +3425,12 @@ function doPost(e) {
       try { return json(Perfil.salvar(body.texto)); } catch (ePf) { return json({ ok: false, erro: ePf.message }); }
     }
 
+    // GOSTOS DO DONO para o radar de jogos e as músicas do app: vêm de um arquivo local, nunca do repositório.
+    if (body && body.action === 'config_gostos') {
+      if (!body.token || body.token !== PropertiesService.getScriptProperties().getProperty('VOICE_API_TOKEN')) return json({ ok: false, erro: 'não autorizado' });
+      return json(AppExtras.gravarGostos(body.gostos));
+    }
+
     // VIAGEM: a macro "Jarvis Viagem" manda velocidade/ETA e recebe de volta o que falar.
     // Texto puro na resposta, para a macro falar direto pelo TTS do Android (sem round-trip de áudio).
     if (body && body.action === 'viagem') {
@@ -3505,10 +3511,12 @@ function doPost(e) {
       _DASH_INTERNO = true;
       var _TZdb = 'America/Sao_Paulo', _sdb = { ok: true, em: Date.now() };
       try {
-        try { _sdb.financas = dashboardFinancas(''); } catch (eD1) { _sdb.financas = { ok: false, erro: eD1.message }; }
+        try { _sdb.financas = dashboardFinancas(''); if (_sdb.financas.ok) Financas.detalharGastos(_sdb.financas); } catch (eD1) { _sdb.financas = { ok: false, erro: eD1.message }; }
         try {
-          var _evDb = CalendarApp.getDefaultCalendar().getEvents(new Date(), new Date(Date.now() + 7 * 86400000));
-          _sdb.eventos = _evDb.slice(0, 8).map(function (ev) { return { inicio: Utilities.formatDate(ev.getStartTime(), _TZdb, 'dd/MM HH:mm'), titulo: (ev.getTitle() || '(sem título)').substring(0, 60) }; });
+          // 0.24.0: desde a meia-noite, para a aba Hoje mostrar também o compromisso que já começou
+          var _iniDb = new Date(Utilities.formatDate(new Date(), _TZdb, "yyyy-MM-dd'T'00:00:00XXX"));
+          var _evDb = CalendarApp.getDefaultCalendar().getEvents(_iniDb, new Date(Date.now() + 7 * 86400000));
+          _sdb.eventos = _evDb.slice(0, 12).map(function (ev) { return { inicio: Utilities.formatDate(ev.getStartTime(), _TZdb, 'dd/MM HH:mm'), titulo: (ev.getTitle() || '(sem título)').substring(0, 60), local: String(ev.getLocation() || '').substring(0, 60), diaTodo: ev.isAllDayEvent() }; });
         } catch (eD2) { _sdb.eventos = []; }
         try { _sdb.tarefas = (typeof Tarefas !== 'undefined' ? Tarefas.listar({}) : []).slice(0, 8).map(function (t) { return { titulo: String(t.titulo || '').substring(0, 70) }; }); } catch (eD3) { _sdb.tarefas = []; }
         try { _sdb.emailsNaoLidos = GmailApp.getInboxUnreadCount(); } catch (eD4) { _sdb.emailsNaoLidos = null; }
@@ -3518,7 +3526,7 @@ function doPost(e) {
           _sdb.emails = GmailApp.search('is:unread in:inbox', 0, 5).map(function (t) { var m = t.getMessages()[0]; return { assunto: (m.getSubject() || '(sem assunto)').substring(0, 70), de: String(m.getFrom() || '').replace(/<.*>/, '').trim().substring(0, 40) }; });
         } catch (eEm) { _sdb.emails = []; }
         try {
-          _sdb.alertasVoz = (typeof AlertasVoz !== 'undefined' ? AlertasVoz.listar() : []).slice(0, 15).map(function (a) { return { hora: a.hora, minuto: a.minuto || 0, dias: a.dias || [], texto: String(a.texto || '').substring(0, 90), dinamico: !!a.dinamico }; });
+          _sdb.alertasVoz = (typeof AlertasVoz !== 'undefined' ? AlertasVoz.listar() : []).slice(0, 15).map(function (a) { return { hora: a.hora, minuto: a.minuto || 0, dias: a.dias || [], texto: String(a.texto || '').substring(0, 90), dinamico: !!a.dinamico, data: a.data || null }; });
         } catch (eAv) { _sdb.alertasVoz = []; }
         try { _sdb.autorizacoes = (typeof Autorizacoes !== 'undefined' ? Autorizacoes.listar() : []).slice(0, 6).map(function (a) { return { de: String(a.de || '').substring(0, 40), pedido: String(a.pedido || '').substring(0, 120) }; }); } catch (eAu) { _sdb.autorizacoes = []; }
         try { _sdb.monitores = (typeof Web !== 'undefined' ? Web.listar() : []).slice(0, 8).map(function (m) { return { descricao: String(m.descricao || '').substring(0, 70), url: String(m.url || '').substring(0, 80) }; }); } catch (eMo) { _sdb.monitores = []; }
@@ -3591,6 +3599,13 @@ function doPost(e) {
       try { _outZp = body.action === "android_acao" ? ZapApp.executarAcao(body) : ZapApp.contato(String(body.nome || '').substring(0, 80)); }
       catch (eZp) { _outZp = { ok: false, mensagem: 'Não consegui agora. Tente de novo.', erro: eZp.message }; }
       return json(_outZp);
+    }
+
+    // APP 0.25: comprovante lido pela câmera, Estúdio de imagens e gostos (AppExtras.js)
+    if (body && (body.action === 'android_documento' || body.action === 'android_imagem' || body.action === 'android_gostos')) {
+      var _tkEx = PropertiesService.getScriptProperties().getProperty('ANDROID_API_TOKEN');
+      if (!body.token || !_tkEx || body.token !== _tkEx) return json({ ok: false, erro: 'não autorizado' });
+      try { return json(AppExtras.rota(body)); } catch (eEx) { return json({ ok: false, mensagem: 'Não consegui agora. Tente de novo.', erro: eEx.message }); }
     }
 
     var _doApp = false;

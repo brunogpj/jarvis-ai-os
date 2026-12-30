@@ -12,8 +12,8 @@ android {
         applicationId = "dev.jarvis.companion"
         minSdk = 26          // Android 8.0; o Redmi do dono roda Android 13
         targetSdk = 34
-        versionCode = 72
-        versionName = "0.23.0-local"
+        versionCode = 74
+        versionName = "0.25.0-local"
     }
 
     buildTypes {
@@ -22,7 +22,7 @@ android {
         }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -51,5 +51,9 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     // Cerca geográfica (0.14.0): Geofencing e posição atual do Google Play Services.
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    // Leitura de documentos (0.25): versões do Google Play Services, sem modelo dentro do APK.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
     testImplementation("junit:junit:4.13.2")
 }

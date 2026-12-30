@@ -38,7 +38,7 @@ object ZapAviso {
         val id = nid(nome)
         val b = Notification.Builder(ctx, CANAL).setSmallIcon(android.R.drawable.ic_dialog_email).setContentTitle("WhatsApp · $nome").setContentText(texto.take(300))
             .setStyle(Notification.BigTextStyle().bigText(texto.take(1500))).setAutoCancel(true).setOnlyAlertOnce(texto.endsWith("…")).setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setContentIntent(PendingIntent.getActivity(ctx, id, Intent(ctx, MainActivity::class.java).putExtra("aba", 0).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .setContentIntent(PendingIntent.getActivity(ctx, id, Intent(ctx, MainActivity::class.java).putExtra("aba", dev.jarvis.companion.ui.Aba.CHAT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         botoes.forEachIndexed { k, (rotulo, op) ->
             val i = Intent(ctx, AcaoZap::class.java).putExtra("nome", nome).putExtra("op", op).putExtra("texto", extra)
             b.addAction(Notification.Action.Builder(null, rotulo, PendingIntent.getBroadcast(ctx, id * 4 + k, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())

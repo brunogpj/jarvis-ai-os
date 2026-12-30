@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import dev.jarvis.companion.Anexos
+import dev.jarvis.companion.Cofre
 import dev.jarvis.companion.Config
 import dev.jarvis.companion.ConversaActivity
 import dev.jarvis.companion.Conversa
@@ -109,6 +110,8 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
     var marcadas by remember { mutableStateOf(setOf<String>()) }
     var confirmaTudo by remember { mutableStateOf(false) }
     val lista = rememberLazyListState()
+    var minuto by remember { mutableStateOf(System.currentTimeMillis() / 60_000) }   // resposta com valores se tapa sozinha depois de uns minutos
+    var noFim by remember { mutableStateOf(false) }
     val anexos = Anexos.doChat
     fun avisar(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_LONG).show()
     fun anexar(tipo: String) {
@@ -127,15 +130,19 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
         while (true) {
             val a = Historico.assinatura(ctx)
             if (a != vista) { vista = a; msgs = lerMsgs(ctx) }
+            minuto = System.currentTimeMillis() / 60_000
             delay(1000)
         }
     }
     LaunchedEffect(msgs.size, aguardando) {
         val n = msgs.size + (if (aguardando) 1 else 0)
-        if (n > 0 && !selecionando) lista.animateScrollToItem(n - 1)
+        if (n > 0 && !selecionando) {
+            // Abrir a conversa vai direto ao fim: animada, a lista parava no meio quando os balões altos ainda não tinham sido medidos (29/12).
+            if (noFim) lista.animateScrollToItem(n - 1, Int.MAX_VALUE / 2) else { lista.scrollToItem(n - 1, Int.MAX_VALUE / 2); noFim = true }
+        }
     }
 
-    fun enviar() {
+    fun enviarJa() {
         val frase = texto.trim()
         val junto = anexos.toList()
         if ((frase.isEmpty() && junto.isEmpty()) || aguardando) return
@@ -154,7 +161,20 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
         }
     }
 
+    /** Pergunta cuja resposta mostra o dinheiro dele pede a digital antes; o resto segue direto. */
+    fun enviar() { if (Cofre.ehConsulta(texto)) Cofre.abrir(ctx, "Responder com os seus valores") { enviarJa() } else enviarJa() }
+    LaunchedEffect(estado.pedido, aguardando) { estado.pedido?.let { if (!aguardando) { estado.pedido = null; val rascunho = texto; val guardados = anexos.toList(); anexos.clear(); texto = it; enviarJa(); texto = rascunho; anexos.addAll(guardados) } } }
+
     Column(modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Chat", style = MaterialTheme.typography.headlineMedium, color = Paleta.Texto, modifier = Modifier.weight(1f))
+            if (!selecionando) {
+                if (UltimaFala.existe(ctx)) Box(Modifier.size(48.dp).clip(CircleShape).clickable {
+                    if (Cofre.temValor(UltimaFala.texto(ctx))) Cofre.abrir(ctx, "Ouvir uma resposta com valores") { UltimaFala.repetir(ctx) } else UltimaFala.repetir(ctx)
+                }, contentAlignment = Alignment.Center) { Icone(Icones.Som, Paleta.Texto2, 22.dp, "Ouvir de novo a última fala") }
+                if (msgs.isNotEmpty()) Box(Modifier.size(48.dp).clip(CircleShape).clickable { selecionando = true }, contentAlignment = Alignment.Center) { Icone(Icones.Lixeira, Paleta.Texto2, 22.dp, "Apagar mensagens") }
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (msgs.isEmpty() && !aguardando) {
                 Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -162,13 +182,18 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
                     Spacer(Modifier.height(18.dp))
                     Text("Como posso ajudar?", style = MaterialTheme.typography.headlineSmall, color = Paleta.Texto)
                     Spacer(Modifier.height(6.dp))
-                    Text("Toque no orbe para conversar ao vivo, escreva ou use um atalho. Segure um atalho para trocar a frase.", style = MaterialTheme.typography.bodyMedium,
+                    Text("Escreva, use um atalho ou toque no orbe da barra para conversar ao vivo. Segure um atalho para trocar a frase.", style = MaterialTheme.typography.bodyMedium,
                         color = Paleta.Secundario, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             } else {
                 LazyColumn(state = lista, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(msgs) { m ->
-                        ItemMsg(m, selecionando, m.chave in marcadas, { alternar(m.chave) }, { selecionando = true; marcadas = marcadas + m.chave }) { t -> UltimaFala.repetir(ctx, dev.jarvis.companion.Zap.falavel(t), m.jarvis) }
+                    items(msgs.size) { i ->
+                        val m = msgs[i]
+                        val dia = diaDe(m.em)
+                        if (m.em > 0 && (i == 0 || dia != diaDe(msgs[i - 1].em))) Text(nomeDoDia(m.em), style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp))
+                        val tapada = !Cofre.aberto && minuto - m.em / 60_000 >= 3 && Cofre.temValor(m.texto)
+                        ItemMsg(tapada, m, selecionando, m.chave in marcadas, { alternar(m.chave) }, { selecionando = true; marcadas = marcadas + m.chave }) { t -> val falar = { UltimaFala.repetir(ctx, dev.jarvis.companion.Zap.falavel(t), m.jarvis) }; if (Cofre.temValor(t)) Cofre.abrir(ctx, "Ouvir uma resposta com valores") { falar() } else falar() }
                     }
                     if (aguardando) item { Digitando() }
                 }
@@ -178,13 +203,11 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (selecionando) {
                 Pilula("Cancelar", onClick = { sairDaSelecao() })
-                Pilula(if (marcadas.isEmpty()) "Marque os balões" else "🗑 Apagar (${marcadas.size})", onClick = { if (marcadas.isNotEmpty()) apagar(marcadas) }, destaque = marcadas.isNotEmpty())
+                Pilula(if (marcadas.isEmpty()) "Marque os balões" else "Apagar (${marcadas.size})", onClick = { if (marcadas.isNotEmpty()) apagar(marcadas) }, destaque = marcadas.isNotEmpty())
                 Pilula("Marcar todos", onClick = { marcadas = msgs.map { it.chave }.toSet() })
-                Pilula("🗑 Apagar tudo", onClick = { confirmaTudo = true })
+                Pilula("Apagar tudo", onClick = { confirmaTudo = true })
             } else {
-                if (UltimaFala.existe(ctx)) Pilula("🔊 Última fala", onClick = { UltimaFala.repetir(ctx) })   // 18/12: sem destaque — o botão de enviar é a ação principal da tela
-                if (msgs.isNotEmpty()) Pilula("🗑 Apagar", onClick = { selecionando = true })
-                atalhos.forEachIndexed { i, f -> Pilula(f, onClick = { perguntarFalando(ctx, f) }, onLongClick = { editando = i }) }
+                atalhos.forEachIndexed { i, f -> Pilula(f, onClick = { if (Cofre.ehConsulta(f)) Cofre.abrir(ctx, "Responder com os seus valores") { perguntarFalando(ctx, f) } else perguntarFalando(ctx, f) }, onLongClick = { editando = i }) }
             }
         }
 
@@ -193,7 +216,7 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = texto, onValueChange = { texto = it }, modifier = Modifier.weight(1f),
-                placeholder = { Text(if (anexos.isEmpty()) "Mensagem" else "Pergunte algo", color = Paleta.Secundario, maxLines = 1) },
+                placeholder = { Text(if (anexos.isEmpty()) "Pergunte ou peça algo" else "Pergunte algo", color = Paleta.Secundario, maxLines = 1) },
                 leadingIcon = { BotaoAnexar { anexar(it) } },
                 shape = RoundedCornerShape(26.dp), maxLines = 4,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -204,14 +227,8 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
                 )
             )
             // 0.20: com texto ou anexo só aparece Enviar; vazio, voz e Ao vivo. Os três botões juntos espremiam a caixa depois do "+".
-            if (texto.isNotBlank() || anexos.isNotEmpty()) BotaoRedondo("↑", "Enviar", { enviar() }, preenchido = true) else {
-            // 18/12/2026 (0.18): o orbe abre o Ao vivo — conversa por voz em tempo real (Gemini Live), com interrupção e câmera.
-            Box(Modifier.size(48.dp).clip(CircleShape).background(Paleta.BalaoVoce).border(1.dp, Paleta.Destaque, CircleShape)
-                .clickable { ctx.startActivity(Intent(ctx, dev.jarvis.companion.AoVivoActivity::class.java).putExtra(dev.jarvis.companion.AoVivoActivity.EXTRA_AUTO, true)) }
-                .semantics { contentDescription = "Conversa ao vivo com o Jarvis" },
-                contentAlignment = Alignment.Center) { Orbe(30.dp, pulsando = true) }
-            BotaoRedondo("🎙", "Falar com o Jarvis", { ctx.startActivity(Intent(ctx, ConversaActivity::class.java)) })
-            }
+            if (texto.isNotBlank() || anexos.isNotEmpty()) BotaoRedondo(Icones.Enviar, "Enviar", { enviar() }, preenchido = true)
+            else BotaoRedondo(Icones.Microfone, "Fazer uma pergunta por voz", { ctx.startActivity(Intent(ctx, ConversaActivity::class.java)) })
         }
     }
 
@@ -243,28 +260,34 @@ fun ChatTela(estado: EstadoApp, modifier: Modifier = Modifier) {
 }
 
 private val hora = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
+private fun diaDe(em: Long): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(em))
+private fun nomeDoDia(em: Long): String {
+    val agora = System.currentTimeMillis()
+    return when (diaDe(em)) { diaDe(agora) -> "Hoje"; diaDe(agora - 86_400_000) -> "Ontem"; else -> SimpleDateFormat("EEEE, d 'de' MMMM", Locale("pt", "BR")).format(Date(em)).replaceFirstChar { it.uppercase() } }
+}
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ItemMsg(m: Msg, selecionando: Boolean, marcada: Boolean, aoAlternar: () -> Unit, aoSegurar: () -> Unit, aoOuvir: (String) -> Unit) {
+private fun ItemMsg(tapada: Boolean, m: Msg, selecionando: Boolean, marcada: Boolean, aoAlternar: () -> Unit, aoSegurar: () -> Unit, aoOuvir: (String) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         if (selecionando) Text(if (marcada) "☑" else "☐", style = MaterialTheme.typography.titleLarge, color = if (marcada) Paleta.Destaque else Paleta.Secundario, modifier = Modifier.padding(end = 8.dp, top = 4.dp))
         Box(Modifier.weight(1f)) {
-            Box(Modifier.combinedClickable(onClick = { if (selecionando) aoAlternar() }, onLongClick = aoSegurar)) { Balao(m, aoOuvir) }
+            Box(Modifier.combinedClickable(onClick = { if (selecionando) aoAlternar() }, onLongClick = aoSegurar)) { Balao(tapada, m, aoOuvir) }
             if (selecionando) Box(Modifier.matchParentSize().clickable { aoAlternar() })
         }
     }
 }
 
 @Composable
-private fun Balao(m: Msg, aoOuvir: (String) -> Unit) {
+private fun Balao(tapada: Boolean, m: Msg, aoOuvir: (String) -> Unit) {
+    fun ver(t: String) = if (tapada) Cofre.tapar(t) else t
     if (m.voce) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             if (m.anexos.isNotEmpty()) AnexosDoBalao(m.anexos)
             if (m.texto.isNotBlank()) Box(
                 Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp)).background(Paleta.BalaoVoce)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) { Text(m.texto, style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto) }
+            ) { Text(ver(m.texto), style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto) }
             if (m.em > 0) Text(hora.format(Date(m.em)), style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario, modifier = Modifier.padding(top = 2.dp, end = 4.dp))
         }
     } else if (m.texto.startsWith(dev.jarvis.companion.Midia.PREFIXO)) {
@@ -272,23 +295,22 @@ private fun Balao(m: Msg, aoOuvir: (String) -> Unit) {
     } else {
         val zap = remember(m.texto) { dev.jarvis.companion.Zap.cartao(m.texto) }
         val ctx = LocalContext.current
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Orbe(28.dp, Modifier.padding(top = 4.dp))
-            Spacer(Modifier.padding(horizontal = 4.dp))
-            Column {
-                Box(
-                    Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp)).background(Paleta.Cartao)
-                        .border(1.dp, Paleta.Borda, RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp)).padding(horizontal = 14.dp, vertical = 10.dp)
-                ) { Text(zap?.texto ?: m.texto, style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto) }
+        Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Orbe(26.dp)
+                    Text("Jarvis", style = MaterialTheme.typography.titleSmall, color = Paleta.Texto, modifier = Modifier.padding(start = 8.dp))
+                    if (m.em > 0) Text(hora.format(Date(m.em)), style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario, modifier = Modifier.padding(start = 8.dp))
+                }
+                Text(ver(zap?.texto ?: m.texto), style = MaterialTheme.typography.bodyLarge, color = Paleta.Texto, modifier = Modifier.padding(top = 6.dp))
                 if (zap != null) AcoesDaConversa(zap)
-                Row(Modifier.padding(top = 2.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (m.em > 0) Text(hora.format(Date(m.em)), style = MaterialTheme.typography.bodySmall, color = Paleta.Secundario)
-                    Text("  🔊 ouvir", style = MaterialTheme.typography.bodySmall, color = Paleta.Destaque,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { aoOuvir(m.texto) }.padding(horizontal = 6.dp, vertical = 10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (tapada) Text("Mostrar valores", style = MaterialTheme.typography.labelLarge, color = Paleta.Destaque,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { Cofre.abrir(ctx) }.padding(end = 14.dp, top = 14.dp, bottom = 14.dp))
+                    Box(Modifier.size(48.dp).clip(CircleShape).clickable { aoOuvir(m.texto) }, contentAlignment = Alignment.CenterStart) { Icone(Icones.Som, Paleta.Secundario, 20.dp, "Ouvir a resposta") }
                     // Jarvis → WhatsApp: qualquer resposta; quem escolhe a conversa e envia é o dono
-                    Text("↗ WhatsApp", style = MaterialTheme.typography.bodySmall, color = Paleta.Destaque,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { if (!Anexos.responderNoWhatsApp(ctx, zap?.texto ?: m.texto)) android.widget.Toast.makeText(ctx, "Não consegui abrir o WhatsApp.", android.widget.Toast.LENGTH_LONG).show() }
-                            .padding(horizontal = 6.dp, vertical = 10.dp))
+                    Text("Enviar no WhatsApp", style = MaterialTheme.typography.bodyMedium, color = Paleta.Secundario,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { if (!Anexos.responderNoWhatsApp(ctx, ver(zap?.texto ?: m.texto))) android.widget.Toast.makeText(ctx, "Não consegui abrir o WhatsApp.", android.widget.Toast.LENGTH_LONG).show() }
+                            .padding(vertical = 14.dp, horizontal = 4.dp))
                 }
                 val sugerida = remember(m.texto) { Anexos.respostaSugerida(m.texto) }
                 if (sugerida != null) {
@@ -297,7 +319,6 @@ private fun Balao(m: Msg, aoOuvir: (String) -> Unit) {
                             .clickable { if (!Anexos.responderNoWhatsApp(ctx, sugerida)) android.widget.Toast.makeText(ctx, "Não consegui abrir o WhatsApp.", android.widget.Toast.LENGTH_LONG).show() }
                             .padding(horizontal = 16.dp, vertical = 14.dp))
                 }
-            }
         }
     }
 }

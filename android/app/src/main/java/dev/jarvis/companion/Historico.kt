@@ -59,6 +59,7 @@ object Painel {
         val r = Api.post(ctx, JSONObject().put("action", "android_dashboard"), 60000) ?: return null
         if (!r.optBoolean("ok")) return null
         Config.estado(ctx).edit().putString(CHAVE, r.toString()).putLong(EM, System.currentTimeMillis()).apply()
+        WidgetHoje.atualizar(ctx)
         return r
     }
 

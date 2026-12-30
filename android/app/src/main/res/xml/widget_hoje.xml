@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_hoje_descricao"
+    android:initialLayout="@layout/widget_hoje"
+    android:minWidth="250dp"
+    android:minHeight="64dp"
+    android:minResizeWidth="180dp"
+    android:previewLayout="@layout/widget_hoje"
+    android:resizeMode="horizontal"
+    android:targetCellWidth="4"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

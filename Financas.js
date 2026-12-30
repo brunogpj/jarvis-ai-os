@@ -2154,7 +2154,27 @@ var Financas = (function () {
     } catch (e) { return { ok: false, erro: 'falha ao montar o painel' }; }
   }
 
-  return { lancamentos: lancamentos, proporConciliacao: proporConciliacao, painel: painel, configurado: configurado, resumo: resumo, falar: falar, interpretar: interpretar, responder: responder, AJUDA: AJUDA,
+  /** Gastos dos últimos 7 dias, um a um, e as maiores categorias do mês, para os gráficos do app (0.24.0). Falhou? O painel segue sem eles. */
+  function detalharGastos(p) {
+    try {
+      var r = resumo(), pc = r.ok && r.dados.gastosMes && r.dados.gastosMes.porCategoria;
+      if (pc) p.gastos.categorias = Object.keys(pc).map(function (k) { return { nome: k, total: Number(pc[k].total) || 0 }; })
+        .filter(function (c) { return c.total > 0; }).sort(function (a, b) { return b.total - a.total; }).slice(0, 5);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.hoje || ''))) return p;
+      var base = Date.parse(p.hoje + 'T12:00:00Z'), dias = [], nomes = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+      for (var i = 6; i >= 0; i--) { var dt = new Date(base - i * 86400000); dias.push({ data: dt.toISOString().substring(0, 10), dia: nomes[dt.getUTCDay()], total: 0 }); }
+      var l = lancamentos(dias[0].data, p.hoje);
+      if (!l.ok) return p;
+      l.despesas.forEach(function (x) { dias.forEach(function (d) { if (d.data === String(x.data).substring(0, 10)) d.total = Math.round((d.total + (Number(x.valor) || 0)) * 100) / 100; }); });
+      p.gastos.dias = dias;
+    } catch (e) {}
+    return p;
+  }
+
+  /** O Jarvis já registrou uma receita desse valor nos últimos dias (pela notificação do banco ou pela voz)? */
+  function receitaRecente(valor) { return _logRecente().some(function (x) { return x.tipo === 'receita' && Math.abs(Number(x.valor) - Number(valor)) < 0.005; }); }
+
+  return { receitaRecente: receitaRecente, lerComprovante: lerComprovante, nomeCurto: nomeCurto, detalharGastos: detalharGastos, lancamentos: lancamentos, proporConciliacao: proporConciliacao, painel: painel, configurado: configurado, resumo: resumo, falar: falar, interpretar: interpretar, responder: responder, AJUDA: AJUDA,
            avisos: avisos, verificarAvisos: verificarAvisos,
            registrarGastoSwile: registrarGastoSwile, desfazerGastoSwile: desfazerGastoSwile, falarSaldoSwile: falarSaldoSwile,
            interpretarRecarga: interpretarRecarga, lembrarComprovante: lembrarComprovante, conversar: conversar, registrarRecarga: registrarRecarga, desfazerRecarga: desfazerRecarga,

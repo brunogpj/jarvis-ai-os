@@ -108,33 +108,6 @@ fun Orbe(tamanho: Dp, modifier: Modifier = Modifier, pulsando: Boolean = false) 
     }
 }
 
-/** Ícones das abas, desenhados (sem biblioteca de ícones): 0 Chat · 1 Dashboard · 2 Dispositivo. */
-@Composable
-fun IconeAba(indice: Int, modifier: Modifier = Modifier) {
-    val cor = LocalContentColor.current
-    Canvas(modifier.size(24.dp)) {
-        val w = size.minDimension
-        val tr = Stroke(w * 0.085f, cap = StrokeCap.Round)
-        when (indice) {
-            0 -> {
-                drawRoundRect(cor, Offset(w * 0.12f, w * 0.16f), Size(w * 0.76f, w * 0.52f), CornerRadius(w * 0.16f), style = tr)
-                val p = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.34f, w * 0.68f); lineTo(w * 0.30f, w * 0.88f); lineTo(w * 0.54f, w * 0.68f)
-                }
-                drawPath(p, cor, style = tr)
-            }
-            1 -> {
-                val l = w * 0.34f; val g = w * 0.12f; val m = w * 0.1f
-                for (i in 0..1) for (j in 0..1) drawRoundRect(cor, Offset(m + i * (l + g), m + j * (l + g)), Size(l, l), CornerRadius(w * 0.08f), style = tr)
-            }
-            else -> {
-                drawRoundRect(cor, Offset(w * 0.27f, w * 0.08f), Size(w * 0.46f, w * 0.84f), CornerRadius(w * 0.12f), style = tr)
-                drawLine(cor, Offset(w * 0.42f, w * 0.78f), Offset(w * 0.58f, w * 0.78f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
-            }
-        }
-    }
-}
-
 /** Pílula de ação. `destaque` = preenchida em ciano; senão contorno. Segurar (onLongClick) é opcional. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -154,7 +127,7 @@ fun Pilula(texto: String, onClick: () -> Unit, modifier: Modifier = Modifier, de
 
 /** Botão redondo (microfone, enviar). */
 @Composable
-fun BotaoRedondo(rotulo: String, descricao: String, onClick: () -> Unit, preenchido: Boolean = false) {
+fun BotaoRedondo(icone: androidx.compose.ui.graphics.vector.ImageVector, descricao: String, onClick: () -> Unit, preenchido: Boolean = false) {
     Box(
         Modifier.size(48.dp).clip(CircleShape)
             .background(if (preenchido) Paleta.Destaque else Paleta.BalaoVoce)
@@ -162,7 +135,7 @@ fun BotaoRedondo(rotulo: String, descricao: String, onClick: () -> Unit, preench
             .combinedClickableSimples(onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(rotulo, style = MaterialTheme.typography.titleMedium, color = if (preenchido) Paleta.Fundo else Paleta.Destaque)
+        Icone(icone, if (preenchido) Paleta.Fundo else Paleta.Destaque, 22.dp, descricao)
     }
 }
 

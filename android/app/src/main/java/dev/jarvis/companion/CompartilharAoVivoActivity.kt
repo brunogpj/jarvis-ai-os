@@ -26,7 +26,7 @@ open class CompartilharAoVivoActivity : Activity() {
                 erros.firstOrNull()?.let { Toast.makeText(applicationContext, it, Toast.LENGTH_LONG).show() }
                 if (paraChat) {
                     lidos.forEach { a -> val x = Anexos.excede(Anexos.doChat, a); if (x == null) Anexos.doChat.add(a) else { Anexos.descartar(a); Toast.makeText(applicationContext, x, Toast.LENGTH_LONG).show() } }
-                    startActivity(Intent(this, MainActivity::class.java).putExtra("aba", 0).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                    startActivity(Intent(this, MainActivity::class.java).putExtra("aba", dev.jarvis.companion.ui.Aba.CHAT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
                 } else {
                     AoVivoActivity.pendentes.addAll(lidos)
                     startActivity(Intent(this, AoVivoActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))

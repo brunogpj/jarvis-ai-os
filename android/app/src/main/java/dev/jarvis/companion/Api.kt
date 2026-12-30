@@ -58,5 +58,5 @@ object Api {
     }
 }
 
-/** A versão do app, sem depender do BuildConfig (desligado por padrão nas versões novas do AGP). */
-object BuildConfigVersao { const val NOME = "0.22.2-local" }
+/** A versão do app, tirada do Gradle: escrita à mão aqui, ficou em 0.22.2 até a 0.23.0 e a tela mostrava a versão errada. */
+object BuildConfigVersao { const val NOME = BuildConfig.VERSION_NAME }

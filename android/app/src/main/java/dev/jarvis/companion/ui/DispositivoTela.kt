@@ -94,7 +94,7 @@ fun DispositivoTela(estado: EstadoApp, modifier: Modifier = Modifier) {
 
     Column(modifier.fillMaxSize().verticalScroll(rolagem).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Column {
-            Text("Dispositivo", style = MaterialTheme.typography.headlineMedium, color = Paleta.Texto)
+            Text("Aparelho e voz", style = MaterialTheme.typography.headlineMedium, color = Paleta.Texto)
             Text(if (Config.pareado(ctx) && AckQueue.pendentes(ctx) == 0) "Tudo certo." else "Há algo para olhar abaixo.", style = MaterialTheme.typography.bodyMedium,
                 color = Paleta.Secundario, modifier = Modifier.padding(top = 4.dp))
         }

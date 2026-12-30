@@ -18,8 +18,8 @@ import dev.jarvis.companion.ui.JarvisApp
 import dev.jarvis.companion.ui.JarvisTema
 
 /**
- * Tela do app (0.11.0, Jetpack Compose): três áreas numa barra inferior, as mesmas do web app — Chat (balões, texto e voz), Dashboard (os cartões do
- * painel) e Dispositivo (saúde do app, permissões, voz do celular, conexão e eventos). As telas moram em `ui/`; aqui ficam só o ciclo de vida, o
+ * Tela do app (Jetpack Compose): Hoje (o dia numa linha do tempo), Chat, Finanças (atrás da digital, ver Cofre) e Mais (avisos, e-mails, alertas e o
+ * aparelho), com o orbe no centro da barra. As telas moram em `ui/`; aqui ficam só o ciclo de vida, o
  * pareamento e os ganchos de ADB.
  *
  * Pareamento (uma vez, pelo computador, sem digitar nada no celular; o JSON NÃO fica no repositório):
@@ -47,6 +47,10 @@ class MainActivity : ComponentActivity() {
         tratarPareamento(intent)
         tratarAjusteDeVoz(intent)
     }
+
+    /** Saiu da tela, os valores se fecham: quem pegar o telefone depois encontra o cofre trancado. */
+    override fun onStop() { super.onStop(); if (!isChangingConfigurations) Cofre.fechar(this) }
+    override fun onUserInteraction() { super.onUserInteraction(); Cofre.tocou() }
 
     override fun onResume() {
         super.onResume()
@@ -103,7 +107,7 @@ class MainActivity : ComponentActivity() {
         if (i.hasExtra("zapteste")) { val on = i.getBooleanExtra("zapteste", false); Config.estado(this).edit().putBoolean("zap_teste", on).apply(); if (!on) Zap.esquecer(this, "Fulana Teste"); i.removeExtra("zapteste") }
         // Chat ESCRITO por ADB (o MIUI bloqueia digitar por ADB): --es chat "frase". Mesmo caminho do campo de texto, com os cartões de fotos/vídeos.
         i.getStringExtra("chat")?.let { frase ->
-            i.removeExtra("chat"); estado.aba = 0
+            i.removeExtra("chat"); estado.aba = dev.jarvis.companion.ui.Aba.CHAT
             val app = applicationContext
             Historico.add(app, true, frase)
             Thread { Historico.add(app, false, Conversa.perguntarR(app, frase, System.currentTimeMillis().toString(), cartoes = true, externo = true).texto) }.start()
@@ -117,8 +121,8 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(this, ConversaActivity::class.java).putExtra("demo", i.getBooleanExtra("demo", false)).putExtra("fase", i.getStringExtra("fase")))
             i.removeExtra("ouvir"); i.removeExtra("demo"); i.removeExtra("fase")
         }
-        // Abre uma aba por ADB (o MIUI bloqueia toques injetados): --ei aba 0|1|2
-        if (i.hasExtra("aba")) { estado.rolar = -1; estado.aba = i.getIntExtra("aba", 0).coerceIn(0, 2); i.removeExtra("aba") }
+        // Abre uma aba por ADB (o MIUI bloqueia toques injetados): --ei aba 0|1|2|3 (Hoje, Chat, Finanças, Mais) [--es secao avisos|emails|alertas|autorizacoes|aparelho]
+        if (i.hasExtra("aba")) { estado.rolar = -1; estado.aba = i.getIntExtra("aba", 0).coerceIn(0, 3); estado.secao = i.getStringExtra("secao") ?: ""; i.removeExtra("aba"); i.removeExtra("secao") }
         // Rola a aba aberta por ADB (toque e swipe são bloqueados no MIUI): --ei rolar <pixels>. Serve para capturar a tela inteira em partes.
         if (i.hasExtra("rolar")) { estado.rolar = i.getIntExtra("rolar", 0); i.removeExtra("rolar") }
         val frase = i.getStringExtra("testar")

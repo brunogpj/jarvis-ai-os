@@ -30,7 +30,7 @@ class Anexo(val id: String, val nome: String, val mime: String, val arquivo: Fil
 object Anexos {
     const val MAX = 5
     const val MAX_BYTES = 10L * 1024 * 1024     // o mesmo teto do servidor (AnexosApp.js)
-    private const val AUTORIDADE = "dev.jarvis.companion.arquivos"
+    const val AUTORIDADE = "dev.jarvis.companion.arquivos"
 
     /** O que está na caixa do Chat esperando o envio. Vive no processo, para o Compartilhar conseguir depositar aqui. */
     val doChat = mutableStateListOf<Anexo>()

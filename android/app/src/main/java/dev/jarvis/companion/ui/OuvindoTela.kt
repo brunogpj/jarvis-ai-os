@@ -80,6 +80,8 @@ class EstadoOuvindo {
 @Composable
 fun OuvindoTela(e: EstadoOuvindo, aoParar: () -> Unit, aoFechar: () -> Unit, aoRepetir: () -> Unit = {}) {
     val cor = e.fase.cor
+    val toque = androidx.compose.ui.platform.LocalHapticFeedback.current
+    androidx.compose.runtime.LaunchedEffect(e.fase) { toque.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }   // dá para saber que ele começou a ouvir ou a responder sem olhar
     val corAnim by androidx.compose.animation.animateColorAsState(cor, tween(350), label = "cor")
     Box(Modifier.fillMaxSize().background(Paleta.Fundo)) {
         // brilho de fundo na cor da fase
@@ -98,7 +100,11 @@ fun OuvindoTela(e: EstadoOuvindo, aoParar: () -> Unit, aoFechar: () -> Unit, aoR
 
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    OrbeFase(e, Modifier.size(260.dp))
+                    if (temOrbeVivo() && android.os.Build.VERSION.SDK_INT >= 33) {
+                        // falando, o volume da voz do Jarvis não chega aqui: um balanço suave faz as vezes dele
+                        val fala by rememberInfiniteTransition(label = "fala").animateFloat(0.18f, 0.55f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "fala")
+                        OrbeVivo(corAnim, when (e.fase) { Fase.OUVINDO -> e.nivel; Fase.FALANDO -> fala; Fase.PENSANDO -> 0.12f; Fase.NADA -> 0f }, e.fase == Fase.PENSANDO, Modifier.size(280.dp))
+                    } else OrbeFase(e, Modifier.size(260.dp))
                     Spacer(Modifier.height(20.dp))
                     when (e.fase) {
                         Fase.FALANDO -> Box(Modifier.heightIn(max = 190.dp).verticalScroll(rememberScrollState())) {
@@ -122,7 +128,7 @@ fun OuvindoTela(e: EstadoOuvindo, aoParar: () -> Unit, aoFechar: () -> Unit, aoR
                 Spacer(Modifier.height(8.dp))
             }
             if (e.fase == Fase.FALANDO) {
-                Text("🔊 Ouvir de novo", style = MaterialTheme.typography.labelLarge, color = corAnim,
+                Text("Ouvir de novo", style = MaterialTheme.typography.labelLarge, color = corAnim,
                     modifier = Modifier.clip(RoundedCornerShape(24.dp)).clickable { aoRepetir() }.padding(horizontal = 24.dp, vertical = 12.dp))
             }
             Text(

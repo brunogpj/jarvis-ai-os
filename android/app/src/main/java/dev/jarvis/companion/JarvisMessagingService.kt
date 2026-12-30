@@ -44,6 +44,8 @@ class JarvisMessagingService : FirebaseMessagingService() {
                     val (ok, det) = try { Telemetria.enviar(this) } catch (e: Exception) { false to (e.javaClass.simpleName + ": " + (e.message ?: "")).take(80) }
                     Config.evento(this, "telemetria: " + (if (ok) "enviada" else "FALHOU") + " · " + det)
                     AckQueue.enviar(this, id, if (ok) "concluido" else "erro", det)
+                    // o widget acompanha a hora; com ele na tela, os dados do dia se renovam de 2 em 2 horas
+                    if (WidgetHoje.ids(this).isNotEmpty()) { if (Painel.idadeMs(this) > 7_200_000) Painel.buscar(this) else WidgetHoje.atualizar(this) }
                 }.start()
             }
             "controle" -> {

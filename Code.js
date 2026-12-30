@@ -3394,7 +3394,7 @@ function doPost(e) {
         return json({ ok: false, erro: 'não autorizado' });
       }
       var _PERMITIDAS_CF = {
-        VOZ_JARVIS: /^[a-z]{3,20}$/, PERFIL_ATIVO: /^(sim|nao)$/, ANDROID_VOZ_DIRETA: /^(sim|nao)$/, FALA_PROATIVA_LOCAL: /^(sim|nao)$/, FALA_RESPOSTAS_LOCAL: /^(sim|nao)$/,
+        VOZ_JARVIS: /^[a-z]{3,20}$/, PERFIL_ATIVO: /^(sim|nao)$/, CHAT_ESCRITO: /^(sim|nao)$/, ANDROID_VOZ_DIRETA: /^(sim|nao)$/, FALA_PROATIVA_LOCAL: /^(sim|nao)$/, FALA_RESPOSTAS_LOCAL: /^(sim|nao)$/,
         MODO_FALA_VOZ: /^(nuvem|auto|local)$/, FALA_VOLUME_DB: /^(1[0-6]|[0-9])$/,
         FALA_FORMATO: /^(ogg|wav)$/, FALA_ARQUIVO_UNICO: /^(sim|nao)$/, ANDROID_FALAR: /^(sim|nao)$/, ANDROID_CONTROLES: /^(sim|nao)$/, ANDROID_CONTROLES_FALLBACK: /^(sim|nao)$/, ANDROID_TELEMETRIA: /^(sim|nao)$/, ANDROID_NOTIFICAR: /^(sim|nao)$/, GEOCERCA_BRIEFING: /^(sim|nao)$/, INSIGHT_OFERTA_VOZ: /^(sim|nao)$/, TTS_PERFIL: /^(sim|nao)$/, PROATIVO_MAX_DIA: /^([1-9]|1[0-9]|20)$/, ANDROID_API_TOKEN: /^[a-f0-9]{48}$/, ANDROID_API_ESTRITO: /^(sim|nao)$/, ANDROID_NOTIF: /^(sim|nao|sombra)$/, NOTIF_APPS: /^[a-z0-9áéíóúâêôãõç.=,_ -]{1,400}$/, ANDROID_NOTIF_APPS: /^[a-z0-9áéíóúâêôãõç.=,_ -]{1,400}$/, ROTA_JEV_NOVAS: /^(sim|nao)$/, FERRAMENTAS_JEV: /^(nao|adiciona|sim)$/, INJECAO_JEV: /^(sim|nao)$/, ACAO_JEV: /^(sim|nao)$/, CATEGORIA_JEV: /^(sim|nao)$/, TTS_STYLE: /^[A-Za-zÀ-ÿ ,.\-]{0,120}$/, FERRAMENTAS_JEV_ADD: /^0?\.\d{1,2}$/, FERRAMENTAS_JEV_REMOVE_CONH: /^0?\.\d{1,2}$/, FERRAMENTAS_JEV_REMOVE: /^0?\.\d{1,2}$/, CONFIRMA_JEV: /^(sim|nao)$/, MONITOR_GMAIL_JEV: /^(sim|nao)$/, BUSCA_DRIVE_ATIVA: /^(sim|nao)$/, FILE_SEARCH_ATIVA: /^(sim|nao)$/, FS_LOTE: /^\d{1,2}$/, FS_MAX_MB: /^\d{1,2}$/, FS_MAX: /^\d{2,4}$/, FS_EXCLUIR: /^[^\r\n]{0,200}$/, BUSCA_DRIVE_MAX: /^\d{2,4}$/, WEB_MONITOR_JEV: /^(sim|nao)$/, WEB_MONITOR_JEV_CORTE: /^0?\.\d{1,2}$/, MONITOR_GMAIL_JEV_CORTE: /^0?\.\d{1,2}$/, FIN_AVISOS_ATIVO: /^(sim|nao)$/, FIN_NOME_DONO: /^[a-zà-ÿ ]{3,80}$/, FIN_CPF_DONO: /^\d{3}\.\d{3}$/, FIN_REMETENTES_AUTO: /^[a-zà-ÿ ;=]{0,300}$/,
         // consultor (fase 4): margem na conta (R$), taxa ao mês (decimal), reserva-alvo (meses) e pausa do rebalanceamento (data)
@@ -3593,6 +3593,7 @@ function doPost(e) {
       return json(_outZp);
     }
 
+    var _doApp = false;
     if (body && body.action === "android_conversa") {
       var _spCv = PropertiesService.getScriptProperties(), _tkCv = _spCv.getProperty('ANDROID_API_TOKEN');
       if (!body.token || !_tkCv || body.token !== _tkCv) return ContentService.createTextOutput("Erro: Não autorizado").setMimeType(ContentService.MimeType.TEXT);
@@ -3621,6 +3622,7 @@ function doPost(e) {
       if (body.economico === true) {
         try { if (typeof Gemini !== 'undefined' && Gemini.preferirModelo) Gemini.preferirModelo(_spCv.getProperty('ECO_MODELO') || 'gemini-3.5-flash-lite'); } catch (eEco) {}
       }
+      _doApp = true;
       body.action = "voice_command";
       body.token = _spCv.getProperty('VOICE_API_TOKEN');
       body.falar = 'local';
@@ -3826,6 +3828,8 @@ function doPost(e) {
         // Carrega o histórico da conversa ativa mais recente
         var conversaId = null;
         var historico = [];
+        // Mensagem DIGITADA no Chat do app: memória maior, resposta completa e texto com linhas (ChatEscrito.js). A falada segue como sempre.
+        var _escrito = _doApp && typeof ChatEscrito !== 'undefined' && ChatEscrito.ativo(body), _ultimaTsEsc = 0;
         if (uid) {
           try {
             var convs = Firestore.recentes('usuarios/' + uid + '/conversas', 'atualizadoEm', 5);
@@ -3836,7 +3840,7 @@ function doPost(e) {
               conversaId = convs[0].id;
               
               var colMsgs = 'usuarios/' + uid + '/conversas/' + conversaId + '/mensagens';
-              var msgs = Firestore.recentes(colMsgs, 'ts', 30).map(function (m) {
+              var msgs = Firestore.recentes(colMsgs, 'ts', _escrito ? ChatEscrito.LER : 30).map(function (m) {
                 return { role: m.dados.role, text: m.dados.text, ts: Number(m.dados.ts || 0) };
               });
               msgs.sort(function (a, b) { return a.ts - b.ts; });
@@ -3847,7 +3851,9 @@ function doPost(e) {
               // saldo do cartão, puxado de uma pergunta financeira da tarde anterior).
               var _JANELA_HIST_MS = 2 * 60 * 60 * 1000; // 2h: fora disso não é mais "a mesma conversa"
               var _agoraHist = Date.now();
-              historico = msgs.filter(function (m) {
+              var _hEsc = _escrito ? ChatEscrito.historico(msgs, _agoraHist) : null;
+              if (_hEsc) _ultimaTsEsc = _hEsc.ultimaTs;
+              historico = _hEsc ? _hEsc.historico : msgs.filter(function (m) {
                 return (_agoraHist - m.ts) <= _JANELA_HIST_MS;
               }).slice(-4).map(function (m) {
                 return { role: m.role, text: m.text };
@@ -3871,6 +3877,7 @@ function doPost(e) {
           // lia era regra, não pergunta. Em 25/09 "qual a capital da Austrália e por quê" foi respondida
           // com outra curiosidade sobre o espaço — o assunto do turno anterior. Repetir no fim ancora.
           + '\n\nPEDIDO ATUAL (responda a ESTE, e só a ele): "' + String(msgVoz).replace(/"/g, "'") + '"';
+        if (_escrito) instrucaoVoz = ChatEscrito.instrucao(msgVoz, contextLoc, _ultimaTsEsc, Date.now());
         // ATALHO DETERMINÍSTICO p/ "abra/abre o <app>" PURO: o modelo de voz (flash) às vezes só
         // responde "abrindo..." SEM chamar a ferramenta. Aqui chamamos controlarDispositivo DIRETO,
         // garantindo a abertura. Compostos (abrir+pesquisar/tocar/versículo/rota, "gmail e mostre…")
@@ -4124,7 +4131,7 @@ function doPost(e) {
             respVoz = _rl.ok
               ? ('Combinado. Quando você ' + _quandoL + ' ' + _ondeL + ', eu te lembro de ' + _lembC.texto + '.')
               : ('Não consegui criar o lembrete: ' + (_rl.erro || 'erro') + '.');
-          } catch (eLc) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' }); }
+          } catch (eLc) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito }); }
         } else if (_lembR) {
           try {
             var _rr0 = AlertasVoz.criar({ emMinutos: _lembR.minutos, texto: 'Lembrete: ' + _lembR.texto + '.', tag: 'avulso' });   // só o conteúdo, falado do nada, soava solto
@@ -4138,12 +4145,12 @@ function doPost(e) {
           try {
             var _rr = executarRotina(_rot);
             respVoz = _rr.ok ? _rr.resposta : ('Não consegui executar o ' + (_rr.nome || _rot) + ' agora.');
-          } catch (eRt) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' }); }
+          } catch (eRt) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito }); }
         } else if (_ctl && typeof Jarvis !== 'undefined' && Jarvis.controlarDispositivo) {
           try {
             var _rCtl = Jarvis.controlarDispositivo(_ctl.args);
             respVoz = (_rCtl && _rCtl.status === 'success') ? _ctl.resp : ('Não consegui agora: ' + ((_rCtl && _rCtl.erro) || 'falha no envio ao celular') + '.');
-          } catch (eCt) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' }); }
+          } catch (eCt) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito }); }
         } else if (_bib && typeof Jarvis !== 'undefined' && Jarvis.controlarDispositivo) {
           try {
             if (_bib.falar && !_bib.ver) {
@@ -4166,36 +4173,36 @@ function doPost(e) {
               respVoz = 'Abrindo a Bíblia em ' + _bib.ref + '.';
             }
           } catch (eBi) {
-            respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' });
+            respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito });
           }
         } else if (_spot && typeof Jarvis !== 'undefined' && Jarvis.controlarDispositivo) {
           try {
             Jarvis.controlarDispositivo({ acao: 'abrirUrl', url: 'https://open.spotify.com/search/' + encodeURIComponent(_spot) });
             respVoz = 'Tocando ' + _spot + ' no Spotify.';
           } catch (eSp) {
-            respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' });
+            respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito });
           }
         } else if (_yt && typeof Jarvis !== 'undefined' && Jarvis.controlarDispositivo) {
           try {
             Jarvis.controlarDispositivo({ acao: 'abrirUrl', url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(_yt[1].trim()) });
             respVoz = 'Pesquisando ' + _yt[1].trim() + ' no YouTube.';
-          } catch (eYt) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' }); }
+          } catch (eYt) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito }); }
         } else if (_mid && typeof Jarvis !== 'undefined' && Jarvis.controlarDispositivo) {
           try {
             var _mv = Midia.paraVoz(_mid);
             var _mAb = Jarvis.controlarDispositivo({ acao: 'abrirUrl', url: _mv.url });
             respVoz = (_mAb && _mAb.status === 'success') ? _mv.fala : 'Não consegui abrir no celular agora.';
-          } catch (eMv) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' }); }
+          } catch (eMv) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito }); }
         } else if (_gg && typeof Jarvis !== 'undefined' && Jarvis.controlarDispositivo) {
           try {
             Jarvis.controlarDispositivo({ acao: 'abrirUrl', url: 'https://www.google.com/search?q=' + encodeURIComponent(_gg[1].trim()) });
             respVoz = 'Pesquisando ' + _gg[1].trim() + ' no Google.';
-          } catch (eGg) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' }); }
+          } catch (eGg) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito }); }
         } else if (_rota && typeof Jarvis !== 'undefined' && Jarvis.controlarDispositivo) {
           try {
             Jarvis.controlarDispositivo({ acao: 'navegar', destino: _rota });
             respVoz = 'Traçando a rota para ' + _rota + '.';
-          } catch (eRt) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' }); }
+          } catch (eRt) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito }); }
         } else if (_pod && typeof Jarvis !== 'undefined' && Jarvis.gerarPodcastWiki) {
           try {
             var _rPod = Jarvis.gerarPodcastWiki({ topico: _pod }, emailUser);
@@ -4209,7 +4216,7 @@ function doPost(e) {
           try {
             Jarvis.controlarDispositivo({ acao: 'abrirUrl', url: _loja.url });
             respVoz = 'Pesquisando ' + _loja.q + ' no ' + _loja.loja + '.';
-          } catch (eLo) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' }); }
+          } catch (eLo) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito }); }
         } else if (_lig && typeof Jarvis !== 'undefined' && Jarvis.controlarDispositivo) {
           try {
             // Único caminho confiável no MIUI = abrirUrl (OpenWebPage). O tel: é "web-ificado" (abre no
@@ -4217,7 +4224,7 @@ function doPost(e) {
             // (componente) é bloqueado pelo congelamento da MIUI; auto-discar exigiria ação nativa na macro.
             Jarvis.controlarDispositivo({ acao: 'abrirUrl', url: 'tel:' + _lig });
             respVoz = 'Preparei a ligação para ' + _lig.replace(/(\d{2})(\d{4,5})(\d{4})/, '$1 $2-$3') + ' — é só tocar em Ligar.';
-          } catch (eLi) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' }); }
+          } catch (eLi) { respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito }); }
         } else if (_appNome && _appSimples && !_acaoComposta && typeof Jarvis !== 'undefined' && Jarvis.controlarDispositivo) {
           try {
             var _rAb = Jarvis.controlarDispositivo({ acao: 'abrirApp', nome: _appNome });
@@ -4229,7 +4236,7 @@ function doPost(e) {
                 ? String(_rAb.erro).replace(/ no celular\.$/, ' instalado no seu celular.')
                 : ('Não consegui abrir ' + _appNome + ' agora, Bruno.');
           } catch (eAb) {
-            respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' });
+            respVoz = Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito });
           }
         } else {
           // A cadeia determinística inteira passou batido. ANTES de gastar 20-40 s no LLM, o JEV
@@ -4238,7 +4245,7 @@ function doPost(e) {
           var _sem = null;
           try { _sem = _rotaSemantica(msgVoz, emailUser, true, { canal: 'voz' }); } catch (eSem) { _sem = null; }
           _viaJev = !!_sem;
-          respVoz = _sem || Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz' });
+          respVoz = _sem || Jarvis.ask(emailUser, instrucaoVoz, historico, null, { interativo: false, canal: 'voz', historicoInteiro: _escrito });
           // O modelo NÃO grava na caderneta. Se uma frase de gasto/receita chegou até ele (a cadeia não a tratou) e ele diz "registrei",
           // é invenção: em 14/10 respondeu "Anotado! Registrei o gasto de 35 reais" sem registrar nada.
           try {
@@ -4292,7 +4299,7 @@ function doPost(e) {
             resumo: (_viaVoz === 'caderneta_acao' ? '[comando financeiro]' : msgVoz.substring(0, 100)) + ' → ' + (_sensivelVoz ? '[resposta financeira não registrada]' : String(respVoz).substring(0, 140))
           });
         } catch (eEvV) {}
-        var textoLimpo = _prepararTextoFala(respVoz);
+        var textoLimpo = _escrito ? ChatEscrito.limpar(respVoz) : _prepararTextoFala(respVoz);
         
         // Persiste o turno da conversa por voz no Firestore para manter a continuidade do assunto
         if (uid) {

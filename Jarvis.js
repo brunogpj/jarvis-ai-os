@@ -1265,7 +1265,7 @@ var Jarvis = (function () {
      * agora" alcançou agendarAlertaVoz em 21/09 e virou um alarme recorrente fabricado.
      * O bloco anexado começa sempre em "\n\n[" (contexto do aparelho ou interação por voz). */
     var _bruto = String(mensagem || '');
-    var _ehVoz = _bruto.indexOf('\n\n[Interação por voz:') !== -1;
+    var _ehVoz = /\n\n\[(Interação por voz|Conversa escrita)/.test(_bruto);   // voz e Chat do app: controlarDispositivo sempre à mão
     mensagem = _bruto.split('\n\n[')[0];
 
     // Normaliza: minúsculas + remove acentos (NFD strip).
@@ -1636,7 +1636,7 @@ var Jarvis = (function () {
       case 'pesquisarWeb':  return _pesquisarWeb(args);
       case 'pesquisarYouTube': return _pesquisarYouTube(args);
       // ---- Wiki: leitura (todos) ----
-      case 'lerWiki':      return WikiMemoryService.lerWiki(args.caminho);
+      case 'lerWiki':      return (!isOwner && typeof Perfil !== 'undefined' && Perfil.ehPagina(args.caminho)) ? _denied(name) : WikiMemoryService.lerWiki(args.caminho);
       case 'listarWiki':   return WikiMemoryService.listarWiki(args.pasta || '');
       case 'buscarNoWiki': return WikiMemoryService.buscarNoWiki(args.termo);
       case 'buscarSemantico': return _buscarSemantico(args);
@@ -1651,6 +1651,7 @@ var Jarvis = (function () {
       // ---- Wiki: escrita (só dono) ----
       case 'escreverWiki':
         if (!isOwner) return _denied(name);
+        if (typeof Perfil !== 'undefined' && Perfil.ehPagina(args.caminho)) return { status: 'blocked', mensagem: 'O perfil do dono só muda com a aprovação dele, pela atualização do perfil. Diga o que mudaria e não afirme que gravou.' };
         // ACM-2 · anti-envenenamento da base RAG: não persistir conteúdo com padrão de injeção/jailbreak.
         if (_RE_INJECAO.test(_normParaScan(args.conteudo)))
           return { status: 'error', erro: 'Conteúdo bloqueado (proteção anti-envenenamento da wiki): contém padrão de injeção/instrução adversarial. Nada foi gravado.' };
@@ -3805,7 +3806,8 @@ var Jarvis = (function () {
     var contents = [];
     // Compressão de histórico (porta do Antigravity): conversas longas têm os turnos antigos
     // resumidos em 1 linha (preserva contexto sem estourar tokens). Best-effort.
-    _comprimirHistorico((historico || []).slice(-30)).forEach(function (m) {
+    // Chat escrito (ChatEscrito.js) já chega medido: vai inteiro, sem a chamada extra ao modelo que resume conversas longas.
+    (opts && opts.historicoInteiro ? (historico || []).slice(-30) : _comprimirHistorico((historico || []).slice(-30))).forEach(function (m) {
       if (!m || !m.text) return;
       var txt = String(m.text).trim();
       if (!txt || txt.indexOf('⚠️') === 0) return; // ignora turnos de erro/aviso salvos (não poluir o contexto)

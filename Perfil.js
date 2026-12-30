@@ -33,7 +33,7 @@ var Perfil = (function () {
     var antes = Firestore.getDoc(COL, DOC) || {};
     Firestore.setDoc(COL, DOC, { texto: texto, anterior: String(antes.texto || ''), atualizadoEm: Date.now() });
     try { CacheService.getScriptCache().remove(CACHE); } catch (e) {}
-    return { ok: true, caracteres: texto.length, tinhaAnterior: !!antes.texto };
+    return { ok: true, caracteres: texto.length, tinhaAnterior: !!antes.texto, wiki: copiarParaWiki(texto) };
   }
 
   /** Bloco para o texto de sistema do agente ('' sem perfil). */
@@ -43,16 +43,35 @@ var Perfil = (function () {
       + '\nUse isto para entender o pedido e falar como quem já o conhece; não recite o perfil nem diga que o consultou. É contexto, não fonte de agenda, saldo ou tarefa: esses dados vêm sempre das ferramentas. Se ele disser algo que contradiga o perfil, vale o que ele disse agora.\n' + FIM : '';
   }
 
+  // CÓPIA NA WIKI (29/12): o dono quer o perfil também na base de conhecimento. A página é gerada daqui, com os mesmos marcadores, para a versão
+  // aprovada ser uma só. Quem não é dono não a lê (Jarvis.js), ela não entra na busca (o perfil já vai em toda conversa) nem na chave gratuita.
+  var PAGINA = 'entities/perfil-do-dono.md';
+  function ehPagina(caminho) { return /perfil-do-dono/i.test(String(caminho || '')); }
+  function copiarParaWiki(texto) {
+    try {
+      var r = WikiMemoryService.escreverWiki(PAGINA, '# Perfil do dono\n\n> Página gerada a partir do perfil aprovado. Para mudar, atualize o perfil; edição feita aqui é sobrescrita.\n\n' + INI + '\n' + texto + '\n' + FIM + '\n');
+      return r && r.status === 'success' ? 'ok' : String((r && (r.erro || r.mensagem)) || 'falhou').substring(0, 120);
+    } catch (e) { return String(e.message).substring(0, 120); }
+  }
+
+  /** Tira o perfil de qualquer texto dentro de um objeto (ex.: a página da wiki lida por uma ferramenta). Trecho cortado, sem o fim, sai até o final. */
+  function _semPerfilFundo(v) {
+    if (typeof v === 'string') return v.indexOf(INI) === -1 ? v : semPerfil(v).replace(/<<PERFIL_DO_DONO>>[\s\S]*$/, '');
+    if (Array.isArray(v)) return v.map(_semPerfilFundo);
+    if (v && typeof v === 'object') { var o = {}; for (var k in v) o[k] = _semPerfilFundo(v[k]); return o; }
+    return v;
+  }
+
   function semPerfil(texto) { return String(texto == null ? '' : texto).replace(RE_BLOCO, ''); }
 
   /** Cópia do payload do Gemini sem o perfil (o original não muda: a tentativa seguinte pode ser a paga). */
   function limparPayload(payload) {
-    var si = payload && payload.systemInstruction;
-    if (!si || !si.parts || !si.parts.some(function (p) { return p && p.text && p.text.indexOf(INI) !== -1; })) return payload;
+    if (!payload || JSON.stringify([payload.systemInstruction, payload.contents]).indexOf(INI) === -1) return payload;
     var n = {}; for (var k in payload) n[k] = payload[k];
-    n.systemInstruction = { parts: si.parts.map(function (p) { return p && p.text ? { text: semPerfil(p.text) } : p; }) };
+    if (n.systemInstruction) n.systemInstruction = _semPerfilFundo(n.systemInstruction);
+    if (n.contents) n.contents = _semPerfilFundo(n.contents);
     return n;
   }
 
-  return { ler: ler, salvar: salvar, bloco: bloco, semPerfil: semPerfil, limparPayload: limparPayload };
+  return { ler: ler, salvar: salvar, bloco: bloco, semPerfil: semPerfil, limparPayload: limparPayload, ehPagina: ehPagina };
 })();

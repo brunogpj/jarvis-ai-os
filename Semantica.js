@@ -718,7 +718,7 @@ var Semantica = (function () {
  */
 function ehMetaArquivoWiki(nomeOuCaminho) {
   var b = String(nomeOuCaminho || '').toLowerCase().replace(/^.*\//, '');
-  return /^(index|log|llm|system|readme|_estrutura|estrutura|architecture|arquitetura|_index|contributing|changelog)\.md$/.test(b);
+  return /^(index|log|llm|system|readme|_estrutura|estrutura|architecture|arquitetura|_index|contributing|changelog|perfil-do-dono)\.md$/.test(b);
 }
 
 /** Purga só os vetores de meta-arquivos do índice semântico (rode 1x após corrigir o wiki). */

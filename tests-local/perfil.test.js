@@ -57,3 +57,22 @@ test('a reserva com outros provedores também não recebe o perfil', function ()
   s.Gemini.gerarTextoFallback('REGRAS\n' + s.Perfil.bloco(), 'oi', []);
   assert.ok(env.length); env.forEach(function (p) { assert.match(p, /REGRAS/); assert.doesNotMatch(p, /xadrez/); });
 });
+test('cópia na wiki: página marcada, fora da chave gratuita mesmo lida por ferramenta ou cortada', function () {
+  var s = sb(), pg = null;
+  s.WikiMemoryService = { escreverWiki: function (c, t) { pg = { c: c, t: t }; return { status: 'success' }; } };
+  assert.strictEqual(s.Perfil.salvar(TXT).wiki, 'ok');
+  assert.ok(s.Perfil.ehPagina(pg.c) && pg.t.indexOf(TXT) !== -1);
+  var corpo = { contents: [{ role: 'user', parts: [{ functionResponse: { name: 'lerWiki', response: { conteudo: pg.t } } }, { functionResponse: { name: 'x', response: { trecho: pg.t.substring(0, pg.t.length - 30) } } }, { text: 'fica' }] }] };
+  var limpo = JSON.stringify(s.Perfil.limparPayload(corpo));
+  assert.strictEqual(limpo.indexOf('xadrez'), -1);
+  assert.match(limpo, /fica/);
+  assert.match(JSON.stringify(corpo), /xadrez/);
+});
+test('wiki fora do ar não impede salvar; dono e busca protegidos', function () {
+  var s = sb(); s.WikiMemoryService = { escreverWiki: function () { throw new Error('drive'); } };
+  var r = s.Perfil.salvar(TXT); assert.strictEqual(r.ok, true); assert.strictEqual(r.wiki, 'drive');
+  var j = fs.readFileSync(path.join(__dirname, '..', 'Jarvis.js'), 'utf8');
+  assert.match(j, /case 'lerWiki':\s+return \(!isOwner && typeof Perfil !== 'undefined' && Perfil\.ehPagina\(args\.caminho\)\) \? _denied/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'Semantica.js'), 'utf8'), /changelog\|perfil-do-dono\)/);
+  assert.match(j, /Perfil\.ehPagina\(args\.caminho\)\) return \{ status: 'blocked'/);
+});

@@ -63,7 +63,7 @@ var AnexosApp = (function () {
   function _uid(email) { try { var d = Firestore.getDoc('emails', String(email).trim().toLowerCase()); return (d && d.uid) || null; } catch (e) { return null; } }
 
   /** Últimas trocas da conversa ativa (2 h, 4 mensagens), a mesma janela da voz. */
-  function _historico(uid) {
+  function _historico(uid, escrito) {
     var r = { conversaId: null, historico: [] };
     if (!uid) return r;
     try {
@@ -72,8 +72,10 @@ var AnexosApp = (function () {
       cs.sort(function (a, b) { return Number((b.dados || {}).atualizadoEm || 0) - Number((a.dados || {}).atualizadoEm || 0); });
       r.conversaId = cs[0].id;
       var agora = Date.now();
-      r.historico = (Firestore.recentes('usuarios/' + uid + '/conversas/' + r.conversaId + '/mensagens', 'ts', 30) || [])
-        .map(function (m) { return { role: m.dados.role, text: String(m.dados.text || ''), ts: Number(m.dados.ts || 0) }; })
+      var lidas = (Firestore.recentes('usuarios/' + uid + '/conversas/' + r.conversaId + '/mensagens', 'ts', escrito ? ChatEscrito.LER : 30) || [])
+        .map(function (m) { return { role: m.dados.role, text: String(m.dados.text || ''), ts: Number(m.dados.ts || 0) }; });
+      if (escrito) { r.historico = ChatEscrito.historico(lidas, agora).historico; return r; }
+      r.historico = lidas
         .sort(function (a, b) { return a.ts - b.ts; })
         .filter(function (m) { return agora - m.ts <= 7200000; }).slice(-4)
         .filter(function (m) { return m.text && m.text.charAt(0) !== '[' && m.text.indexOf('⚠️') !== 0; })
@@ -108,14 +110,15 @@ var AnexosApp = (function () {
       // Conversa do WhatsApp, ou áudio encaminhado sem pergunta: modelo sem ferramentas, que devolve ações como botões (ZapApp.js).
       if (!soLer && typeof ZapApp !== 'undefined' && (ZapApp.ehConversa(v.anexos) || (!msg && ZapApp.soAudio(v.anexos)))) { doZap = ZapApp.analisar(v.anexos, msg); resp = doZap.texto; }
       if (!resp && msg && !soLer) { try { resp = Conciliacao.executar(msg, v.anexos); financeira = !!resp; } catch (eC) { resp = null; } }
-      var uid = soLer ? null : _uid(email), h = _historico(uid);
+      var escrito = !soLer && typeof ChatEscrito !== 'undefined' && ChatEscrito.ativo(corpo);
+      var uid = soLer ? null : _uid(email), h = _historico(uid, escrito);
       if (!resp) {
         if (corpo.economico === true) { try { Gemini.preferirModelo(PropertiesService.getScriptProperties().getProperty('ECO_MODELO') || 'gemini-3.5-flash-lite'); } catch (eM) {} }
         var pedido = soLer ? 'Extraia o conteúdo principal do que anexei, em texto corrido, com até 3000 caracteres. Não opine, não execute nada e não pergunte nada.' : (msg || pedidoPadrao(v.anexos, corpo.economico === true));
         // Foto torta ou documento cortado: o modelo tende a completar o que não enxergou.
         if (v.anexos.some(function (a) { return a.tipo === 'inline'; })) pedido += '\n\n[Se alguma parte do anexo estiver ilegível, cortada ou inaudível, diga qual; não complete por conta própria.]';
         if (corpo.economico === true && !soLer) pedido += '\n\n[A resposta será falada: responda em 2 a 4 frases, sem tabela nem lista.]';
-        resp = _limpar(Jarvis.ask(email, pedido, h.historico, v.anexos.length > 1 ? v.anexos : v.anexos[0], { interativo: true, soLeitura: soLer }));
+        resp = _limpar(Jarvis.ask(email, pedido, h.historico, v.anexos.length > 1 ? v.anexos : v.anexos[0], { interativo: true, soLeitura: soLer, historicoInteiro: escrito }));
       } else resp = _limpar(resp);
       if (!resp) resp = 'Li o anexo, mas não consegui montar uma resposta. Tente de novo.';
       if (uid) {

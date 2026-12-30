@@ -67,12 +67,12 @@ var AnexosApp = (function () {
     var r = { conversaId: null, historico: [] };
     if (!uid) return r;
     try {
-      var cs = Firestore.listDocs('usuarios/' + uid + '/conversas', 50) || [];
+      var cs = Firestore.recentes('usuarios/' + uid + '/conversas', 'atualizadoEm', 5) || [];
       if (!cs.length) return r;
       cs.sort(function (a, b) { return Number((b.dados || {}).atualizadoEm || 0) - Number((a.dados || {}).atualizadoEm || 0); });
       r.conversaId = cs[0].id;
       var agora = Date.now();
-      r.historico = (Firestore.listDocs('usuarios/' + uid + '/conversas/' + r.conversaId + '/mensagens', 100) || [])
+      r.historico = (Firestore.recentes('usuarios/' + uid + '/conversas/' + r.conversaId + '/mensagens', 'ts', 30) || [])
         .map(function (m) { return { role: m.dados.role, text: String(m.dados.text || ''), ts: Number(m.dados.ts || 0) }; })
         .sort(function (a, b) { return a.ts - b.ts; })
         .filter(function (m) { return agora - m.ts <= 7200000; }).slice(-4)

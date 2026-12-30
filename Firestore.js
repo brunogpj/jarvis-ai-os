@@ -152,6 +152,23 @@ var Firestore = {
     return true;
   },
 
+  /** Os `n` documentos com o maior `campo`, do mais novo para o mais antigo. Retorna [{ id, dados }].
+   *  listDocs ordena pelo ID; onde o ID é aleatório (mensagens, conversas) os "100 primeiros" são um sorteio, não os últimos:
+   *  em 29/12 a conversa tinha 158 mensagens e cerca de um terço das recentes não chegava ao modelo. */
+  recentes: function (collectionPath, campo, n) {
+    try {
+      var partes = collectionPath.split('/'), col = partes.pop(), pai = partes.length ? '/' + partes.join('/') : '';
+      var r = _fsRequest('post', _fsDocBase() + pai + ':runQuery', { structuredQuery: { from: [{ collectionId: col }],
+        orderBy: [{ field: { fieldPath: campo }, direction: 'DESCENDING' }], limit: n } });
+      if (r.code >= 400 || !Array.isArray(r.json)) throw new Error('runQuery ' + r.code);
+      return r.json.filter(function (x) { return x && x.document; }).map(function (x) {
+        return { id: String(x.document.name).split('/').pop(), dados: _fsDecodeFields(x.document.fields || {}) };
+      });
+    } catch (e) {   // reserva: lê tudo e ordena aqui
+      return Firestore.listDocs(collectionPath, 3000).sort(function (a, b) { return Number(b.dados[campo] || 0) - Number(a.dados[campo] || 0); }).slice(0, n);
+    }
+  },
+
   /** Lista documentos de uma coleção/subcoleção. Retorna [{ id, dados }].
    *  pageSize = total máximo desejado. Pagina internamente via nextPageToken
    *  em lotes de até 300 documentos por requisição REST (limite conservador).

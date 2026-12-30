@@ -3822,7 +3822,7 @@ function doPost(e) {
         var historico = [];
         if (uid) {
           try {
-            var convs = Firestore.listDocs('usuarios/' + uid + '/conversas', 50);
+            var convs = Firestore.recentes('usuarios/' + uid + '/conversas', 'atualizadoEm', 5);
             if (convs && convs.length > 0) {
               convs.sort(function (a, b) {
                 return Number((b.dados || {}).atualizadoEm || 0) - Number((a.dados || {}).atualizadoEm || 0);
@@ -3830,7 +3830,7 @@ function doPost(e) {
               conversaId = convs[0].id;
               
               var colMsgs = 'usuarios/' + uid + '/conversas/' + conversaId + '/mensagens';
-              var msgs = Firestore.listDocs(colMsgs, 100).map(function (m) {
+              var msgs = Firestore.recentes(colMsgs, 'ts', 30).map(function (m) {
                 return { role: m.dados.role, text: m.dados.text, ts: Number(m.dados.ts || 0) };
               });
               msgs.sort(function (a, b) { return a.ts - b.ts; });
